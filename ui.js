@@ -363,7 +363,7 @@ document.addEventListener('click', ev => {
   else if (b.dataset.fp) S.feed.n = Math.max(0, Math.min(4, S.feed.n + +b.dataset.fp));
   else if (b.dataset.cw) S.cw = Math.max(0, Math.min(4, S.cw + +b.dataset.cw));
 });
-function setRR(v) { $('rrv').textContent = v + '%'; S.rods.forEach(r => { if (r.type === 'RR') r.target = v / 100; }); }
+function setRR(v) { $('rrv').textContent = v + '%'; Sim.setRR(S, v / 100); }
 $('rr').oninput = e => setRR(+e.target.value);
 $('usp').oninput = e => { $('uspv').textContent = e.target.value + '%'; S.rods.forEach(r => { if (r.type === 'USP') r.target = e.target.value / 100; }); };
 let arTouched = false;
@@ -408,7 +408,8 @@ $('azreset').onclick = () => {
   if (!S.az5) return; S.az5 = false; S.az5Reason = '';
   S.rods.forEach(r => { r.target = r.pos; });
   S.ar.pos = avgPos('AR'); S.ar.i = 0;
-  $('rr').value = Math.round(avgPos('RR') * 100); $('usp').value = Math.round(avgPos('USP') * 100); setRR(+$('rr').value);
+  $('rr').value = Math.round(avgPos('RR') * 100); $('usp').value = Math.round(avgPos('USP') * 100);
+  if (S.name === 'startup') $('rrv').textContent = $('rr').value + '%'; else setRR(+$('rr').value);
   Sim.log(S, 'Сброс АЗ-5. Стержни остаются на достигнутой глубине.', 'warn');
 };
 function syncWarp() {

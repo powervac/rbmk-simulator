@@ -589,6 +589,23 @@ function shapeInit(S, level, opts) {
   S.agg.Pn = level;
 }
 
+/* Очерёдность подъёма РР при пуске: симметричные группы, от края зоны к центру (центр дольше остаётся прикрытым, поле ровнее).
+   Порядок выбран расчётом: пуск доходит до 100% без перегрева каналов, реактивность растёт плавно. */
+const RR_ORDER = (() => {
+  const G = new Map();   /* группа = стержни, симметричные относительно центра */
+  RODDEFS.forEach((d, k) => { if (d.type !== 'RR') return; const x = Math.abs(d.dx), y = Math.abs(d.dy), key = Math.min(x, y) + ':' + Math.max(x, y); if (!G.has(key)) G.set(key, []); G.get(key).push(k); });
+  const g = [...G.values()], R = a => Math.hypot(RODDEFS[a[0]].dx, RODDEFS[a[0]].dy);
+  return g.sort((a,b)=>R(b)-R(a));
+})();
+
+/* Уставка группы РР (v — средняя глубина 0…1). В сценарии пуска стержни идут по очереди (так реактивность растёт плавно),
+   в остальных — все вместе. */
+function setRR(S, v) {
+  if (S.name !== 'startup') { for (const r of S.rods) if (r.type === 'RR') r.target = v; return; }
+  let out = (1 - v) * RR_ORDER.reduce((n, g) => n + g.length, 0);
+  for (const g of RR_ORDER) { const t = 1 - clamp(out / g.length, 0, 1); for (const k of g) S.rods[k].target = t; out -= g.length; }
+}
+
 function setRods(S, o) {
   S.rods.forEach(r => {
     const p = o[r.type]; r.pos = p; r.target = p;
@@ -760,7 +777,7 @@ function derive(S) {
 
 const API = {
   NG, CC, SC, NN, NZ, KIND, FUEL, XY, RODDEFS, TYPE_NAME, BETA, PNOM, DT,
-  create, advance, derive, scram, tripTG, tsat, log, step, settle, trimXenon,
+  create, advance, derive, setRR, scram, tripTG, tsat, log, step, settle, trimXenon,
   setScramK: v => { SCRAMK = v; }, setHalfUsp: v => { HALF_USP = v; }, setRRFull: v => { RR_FULL = v; }, setRW: v => { RW = v; }, setDispW0: v => { DISPW = v; }, setSlowB: v => { SLOWB = v; }, setBigF: v => { BIGF = v; }, setTrimG: v => { TRIMG = v; }, setAvfCh: v => { AVF_CH = v; }, setOmega: v => { OMEGA = v; }, setCalib: v => { CALIB = v; }, trimBias, getRW: () => RW, setDispW: v => { DISPW = v; }, setGzk: v => { GZK = v; }, syncMaps, column, refuel,
   setLarK: v => { LARK = v; }, setHalfRR: v => { HALF_RR = v; }, setSweeps: v => { NSWEEP = v; }, setBias: v => { BIAS = v; }, setChx: v => { CHX = v; }, setProf: k => { PROFK = k; for (const i of FUEL) PROF[i] = k * Math.pow(XY[i][2] / 24, 2); }, getBias: () => BIAS,
   cmd: {
