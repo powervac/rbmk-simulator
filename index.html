@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>РБМК-1000 — симулятор блока</title>
+<style>
+:root{
+  --bg:#0c1014; --panel:#141a21; --panel2:#1a222b; --line:#27323e; --txt:#cfd8e1; --dim:#7b8a99;
+  --ok:#3ddc84; --warn:#ffb347; --crit:#ff4d4d; --blue:#4aa3ff; --cyan:#4fd8e8; --violet:#c58cff;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:13px/1.35 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+button{font:inherit;color:var(--txt);background:#212c38;border:1px solid #33414f;border-radius:4px;padding:4px 9px;cursor:pointer}
+button:hover{background:#2b3948}
+button:active{background:#33475b}
+button.on{background:#1e5c3a;border-color:#2c8a57;color:#d9ffe9}
+button.warn{background:#5a3a14;border-color:#a56a22}
+button.danger{background:#6a1d1d;border-color:#b63a3a}
+button:disabled{opacity:.4;cursor:not-allowed}
+input[type=range]{width:100%;min-width:90px;accent-color:var(--blue)}
+.row>input[type=range]{flex:1 1 110px;width:auto}
+select{font:inherit;color:var(--txt);background:#212c38;border:1px solid #33414f;border-radius:4px;padding:4px 6px}
+h3{margin:0 0 8px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);font-weight:600}
+h4{margin:0 0 6px;font-size:13px}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+
+header{display:flex;align-items:center;gap:14px;padding:8px 14px;background:#10161c;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:20;flex-wrap:wrap}
+header .logo{font-weight:700;letter-spacing:.06em}
+header .logo small{color:var(--dim);font-weight:400;margin-left:6px}
+.spacer{flex:1}
+.warps button{padding:3px 8px}
+#clock{font-family:ui-monospace,Menlo,monospace;color:var(--cyan)}
+
+#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:8px;padding:10px 14px 0}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 9px;min-width:0}
+.stat .l{color:var(--dim);font-size:11px;white-space:nowrap}
+.stat .v{font:600 20px/1.2 ui-monospace,Menlo,Consolas,monospace;white-space:nowrap}
+.stat .u{font-size:11px;color:var(--dim);margin-left:3px;font-weight:400}
+.stat.bad .v{color:var(--crit)} .stat.warn .v{color:var(--warn)} .stat.good .v{color:var(--ok)}
+.bar{height:5px;background:#0a0e12;border-radius:3px;margin-top:4px;position:relative;overflow:hidden}
+.bar>i{position:absolute;left:0;top:0;bottom:0;background:var(--blue);width:0}
+
+#ann{display:flex;flex-wrap:wrap;gap:6px;padding:10px 14px 0}
+.lamp{padding:3px 8px;border-radius:3px;font-size:11px;background:#1a2028;color:#4b5866;border:1px solid #232d38;letter-spacing:.03em}
+.lamp.warn{background:#5c4210;color:#ffd27a;border-color:#a77a22}
+.lamp.crit{background:#6a1d1d;color:#ffd0d0;border-color:#c04040;animation:bl .7s infinite alternate}
+.lamp.ok{background:#14442b;color:#a6f3c8;border-color:#27804f}
+@keyframes bl{to{filter:brightness(1.6)}}
+
+main{display:grid;grid-template-columns:minmax(560px,640px) 1fr;gap:12px;padding:12px 14px 40px;align-items:start}
+@media (max-width:1100px){main{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 12px;margin-bottom:12px}
+.row{display:flex;align-items:center;gap:8px;margin:5px 0;flex-wrap:wrap}
+.row>label{color:var(--dim);min-width:92px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media (max-width:1500px){.grid3{grid-template-columns:1fr 1fr}}
+@media (max-width:1250px){.grid2,.grid3{grid-template-columns:1fr}}
+
+#mapwrap{position:relative}
+#map{width:100%;aspect-ratio:1;display:block;background:#0a0e12;border-radius:6px;cursor:crosshair}
+#tip{position:absolute;pointer-events:none;background:#000d;border:1px solid #3a4856;border-radius:4px;padding:5px 8px;font-size:12px;white-space:pre;display:none;z-index:5}
+.layers{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
+.layers button.sel{background:#1e3a5c;border-color:#3a74b8}
+.legend{display:flex;align-items:center;gap:8px;margin-top:8px;color:var(--dim);font-size:11px;flex-wrap:wrap}
+.legend canvas{width:150px;height:10px;border-radius:2px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+#sel{min-height:84px;font-size:12px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px}
+.kv span:nth-child(odd){color:var(--dim)}
+
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.charts canvas{width:100%;height:120px;background:#0a0e12;border-radius:4px;display:block}
+.charts .t{font-size:11px;color:var(--dim);margin-bottom:2px}
+
+/* AZ-5 */
+.az{position:relative;width:150px;height:96px}
+.az button.az5{position:absolute;inset:8px;border-radius:50%;width:80px;height:80px;margin:auto;left:0;right:0;background:radial-gradient(circle at 35% 30%,#ff7b7b,#b01818 60%,#6a0d0d);border:3px solid #300;font-weight:800;color:#fff;font-size:15px;box-shadow:0 0 12px #f003}
+.az .cover{position:absolute;inset:0;border:2px solid #b8a23a;background:#d9c24a33;border-radius:8px;display:flex;align-items:flex-start;justify-content:center;color:#f5e08a;font-size:10px;padding-top:2px;cursor:pointer;transition:transform .25s,opacity .25s;transform-origin:top}
+.az .cover.open{transform:rotateX(75deg) translateY(-30px);opacity:.25;pointer-events:none}
+.pump{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px;text-align:center}
+.pump .nm{font-size:11px;color:var(--dim)}
+.pump .sp{height:6px;background:#0a0e12;border-radius:3px;margin:5px 0;overflow:hidden}
+.pump .sp i{display:block;height:100%;background:var(--cyan);width:0}
+.pump .btns{display:flex;gap:3px;justify-content:center}
+.pump button{padding:2px 6px;font-size:11px}
+.pumps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+
+.tg{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:9px}
+.tg .st{font-size:11px;padding:1px 6px;border-radius:3px;background:#222c36;color:var(--dim);margin-left:6px}
+.tg .st.online{background:#14442b;color:#a6f3c8}.tg .st.run{background:#5c4210;color:#ffd27a}.tg .st.tripped{background:#6a1d1d;color:#ffd0d0}
+.tg .nums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0}
+.tg .nums div{background:#0e1318;border-radius:4px;padding:3px 6px}
+.tg .nums b{display:block;font:600 14px ui-monospace,Menlo,monospace}
+.tg .nums small{color:var(--dim);font-size:10px}
+
+.prot{display:grid;grid-template-columns:auto 1fr auto;gap:5px 8px;align-items:center}
+.prot .dot{width:9px;height:9px;border-radius:50%;background:#26313c}
+.prot .dot.on{background:var(--crit);box-shadow:0 0 6px var(--crit)}
+.prot label{display:flex;gap:4px;align-items:center;color:var(--dim);font-size:11px}
+#log{height:210px;overflow:auto;font:12px/1.35 ui-monospace,Menlo,monospace;background:#0a0e12;border-radius:4px;padding:6px}
+#log div{padding:1px 0}
+#log .warn{color:var(--warn)} #log .crit{color:var(--crit);font-weight:600} #log .ok{color:var(--ok)} #log .info{color:#9fb3c8}
+#log .t{color:#5d6d7c;margin-right:6px}
+.help{font-size:12px;color:#aab7c4}
+.help li{margin:3px 0}
+details summary{cursor:pointer;color:var(--blue)}
+
+#over{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:50;text-align:center}
+#over.show{display:flex}
+#over .box{background:#1a0b0b;border:2px solid var(--crit);border-radius:10px;padding:28px 40px;max-width:560px}
+#over h1{color:var(--crit);margin:0 0 10px;letter-spacing:.05em}
+#flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:49}
+.q{display:inline-block;width:14px;height:14px;line-height:14px;text-align:center;font:600 10px/14px sans-serif;font-style:normal;border-radius:50%;background:#26394d;color:#8fc2ff;margin-left:5px;cursor:help;vertical-align:1px;text-transform:none;letter-spacing:0}
+.q:hover{background:#3a74b8;color:#fff}
+#htip{position:fixed;z-index:60;max-width:300px;background:#0b1118;border:1px solid #3a74b8;border-radius:6px;padding:7px 10px;font-size:12px;line-height:1.4;color:#dbe6f0;pointer-events:none;display:none;box-shadow:0 4px 18px #000a}
+#cv3{width:100%;height:auto;aspect-ratio:5/3;display:block;background:radial-gradient(#141c26,#0a0e12);border-radius:6px;cursor:grab}
+
+html,body{height:100%;overflow:hidden}
+#app{display:grid;grid-template-columns:minmax(0,1fr) 520px;height:calc(100vh - var(--hh,50px))}
+#left{display:flex;flex-direction:column;min-height:0;min-width:0}
+#ctl{overflow-y:auto;padding:10px 12px 40px;background:#0f151b;border-left:1px solid var(--line);box-shadow:-8px 0 24px #0008}
+#scnbar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}#scnbar select{flex:1 1 100%;min-width:0}
+#ctl .grid2,#ctl .grid3{grid-template-columns:1fr}
+#stats{padding:6px 10px 6px;border-bottom:1px solid var(--line);grid-template-columns:repeat(12,minmax(66px,1fr));grid-auto-rows:60px;gap:4px;overflow-x:auto}
+.stat{padding:4px 7px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-start}
+.stat .l{font-size:9px;white-space:normal;line-height:1.1;height:20px;overflow:hidden}
+.stat .v{font-size:13px;line-height:1.15}.stat .u{font-size:8.5px;margin-left:2px}
+.stat .bar{height:4px;margin-top:3px}
+.stat [id$="-sub"],.stat .sub,.stat small{font-size:9px;line-height:1.1;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+#ann{padding:6px 10px 0;gap:4px}.lamp{font-size:10px;padding:2px 6px}
+#vbar{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:8px 10px 6px}
+#vbar .layers{margin:0}#vbar .legend{margin:0}
+#views3 button.sel,#cut3.on{background:#1e3a5c;border-color:#3a74b8}
+#mapwrap{position:relative;flex:1;min-height:0;margin:0 10px 10px;background:radial-gradient(#141c26,#0a0e12);border-radius:8px;overflow:hidden}
+#map{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:auto;aspect-ratio:auto;background:transparent}
+#cv3{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;border-radius:0}
+#selbox{position:absolute;right:10px;bottom:10px;width:280px;max-height:60%;overflow:auto;background:#10161cee;border:1px solid var(--line);border-radius:8px;padding:8px 10px;z-index:4}
+#sel{min-height:0}
+#selbox.hid{display:none}#selx{position:absolute;right:6px;top:4px;width:24px;height:24px;padding:0;line-height:1;font-size:18px;background:transparent;border:0;color:var(--dim);cursor:pointer}#selx:hover{color:#fff}
+@media (max-width:1000px){html,body{overflow:auto}#app{display:block;height:auto}#left{height:80vh}#ctl{overflow:visible}}
+#toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);max-width:70%;padding:9px 14px;border-radius:8px;background:#2b2209ee;border:1px solid #a77a22;color:#ffe2a0;font-size:13px;z-index:6;transition:opacity .4s;pointer-events:none}
+#toast.crit{background:#3a1010ee;border-color:#c04040;color:#ffd0d0}
+.stp{min-width:26px;padding:2px 6px;font-weight:700;line-height:1.2;flex:none}
+.pwrap{position:relative;display:inline-block}
+#cplog{display:none;position:absolute;top:calc(100% + 6px);right:0;white-space:nowrap;z-index:20;background:#1b3a2b;border-color:#2f7a52;color:#bff0d3}
+#cplog.show{display:block}
+
+#chbanner{display:none;position:fixed;left:50%;transform:translateX(-50%);bottom:8px;width:min(660px,calc(100% - 16px));z-index:70;background:rgba(24,10,10,.96);color:#eee;border:1px solid #c0392b;border-radius:10px;padding:10px 14px;font-size:13px;line-height:1.45;box-shadow:0 6px 30px #000a}
+body.chaes #chbanner{display:block}
+#chbanner .chtop{display:flex;align-items:center;gap:10px;margin-bottom:4px}#chbanner .chtop b{flex:1;color:#ff7b6b;font-size:12px;letter-spacing:.4px}
+#chbanner .chtop span{color:#aaa;font-size:12px}#chbanner .chtop button{background:#222;color:#ddd;border:1px solid #666;border-radius:4px;padding:2px 9px;cursor:pointer}
+#chtitle{font-size:16px;font-weight:600;margin:2px 0 4px}#chtext{color:#ddd}
+#chlive{margin:7px 0;padding:5px 8px;background:#000a;border-radius:5px;font-family:ui-monospace,monospace;font-size:12px;color:#9fd}
+#chgo{width:100%;padding:9px;font-size:14px;cursor:pointer}#chgo[disabled]{opacity:.45;cursor:default}
+#chgo.pulse{animation:chp 1s infinite}@keyframes chp{50%{box-shadow:0 0 0 5px #e74c3c88}}
+body.chaes #ctl{pointer-events:none;opacity:.55}
+</style>
+</head>
+<body>
+<header id="hdr">
+  <div class="logo">РБМК-1000 <small>симулятор энергоблока</small></div>
+  <div class="spacer"></div>
+  <div class="warps" id="warps">
+    <button data-w="1" class="on">×1</button><button data-w="2">×2</button><button data-w="5">×5</button>
+    <button data-w="10">×10</button><button data-w="30">×30</button><button data-w="100">×100</button><button data-w="300">×300</button><button data-w="1000" title="Быстрая перемотка: нейтронное поле считается короткими окнами, а ксенон, йод и выгорание продвигаются скачком. Резкие переходные процессы смотрите на ×1…×30">×1000</button>
+    <span class="pwrap"><button id="pause">⏸ Пауза</button><button id="cplog" data-h="Копирует в буфер обмена историю этого сеанса в формате JSON: параметры реактора по времени, действия оператора и события из журнала. Появляется на паузе. Вставьте текст в чат, чтобы разобрать, что произошло.">📋 Скопировать лог</button></span>
+  </div>
+  <div>время: <span id="clock">00:00:00</span> <span id="eff" class="mono" style="color:var(--dim)"></span></div>
+</header>
+<div id="stats">
+  <div class="stat" id="s-pn"><div class="l" data-h="Мощность деления, % от номинальных 3000 МВт. Полоса снизу — логарифмическая шкала от 1e-9 до 100%.">Нейтронная мощность</div><div class="v"><span id="v-pn">0</span><span class="u">%</span></div><div class="bar"><i id="b-pn"></i></div></div>
+  <div class="stat"><div class="l" data-h="Мощность деления плюс остаточное тепловыделение. Номинал блока — около 3200 МВт.">Тепловая мощность</div><div class="v"><span id="v-pth">0</span><span class="u">МВт</span></div></div>
+  <div class="stat"><div class="l" data-h="Суммарная выдача генераторов ТГ-7 и ТГ-8. Номинал — 1000 МВт.">Электрическая мощность</div><div class="v"><span id="v-pe">0</span><span class="u">МВт</span></div></div>
+  <div class="stat" id="s-rho"><div class="l" data-h="Отклонение от критичности в долях β (доля запаздывающих нейтронов, 0,65%). 0 — критичность, больше +1β — разгон на мгновенных нейтронах, опасно.">Реактивность</div><div class="v"><span id="v-rho">0</span><span class="u">β</span></div><div class="l" id="v-pcm">0 pcm</div></div>
+  <div class="stat" id="s-per"><div class="l" data-h="Время, за которое мощность меняется в e≈2,7 раза. Минус — мощность падает. Меньше 10 с — аварийная защита; при пуске держите больше 30–60 с.">Период разгона</div><div class="v"><span id="v-per">∞</span><span class="u">с</span></div></div>
+  <div class="stat" id="s-orm"><div class="l" data-h="Оперативный запас реактивности: сколько стержней (в пересчёте на 211) эквивалентно введено в зону. Ниже 15 нельзя работать, ниже 8 — аварийное состояние: стержни почти вынуты.">ОЗР (оперативный запас)</div><div class="v"><span id="v-orm">0</span><span class="u">стерж.</span></div></div>
+  <div class="stat" id="s-p"><div class="l" data-h="Давление пара в барабанах-сепараторах. Норма около 6,9 МПа. БРУ-К открывается выше 7,35, предохранительные клапаны выше 8,0, защита на 8,4.">Давление в БС</div><div class="v"><span id="v-p">0</span><span class="u">МПа</span></div><div class="l" id="p-sub">0% от предела</div><div class="bar"><i id="b-p" style="background:var(--warn)"></i></div></div>
+  <div class="stat" id="s-l"><div class="l" data-h="Уровень воды в барабанах-сепараторах. Норма 50%, защита при меньше 25 или больше 82%.">Уровень в БС</div><div class="v"><span id="v-l">0</span><span class="u">%</span></div></div>
+  <div class="stat" id="s-f"><div class="l" data-h="Расход теплоносителя через активную зону в % от номинала. Шесть ГЦН дают 100%. Малый расход при низкой мощности усиливает вскипание.">Расход через АЗ</div><div class="v"><span id="v-f">0</span><span class="u">% ном.</span></div></div>
+  <div class="stat" id="s-v"><div class="l" data-h="Средняя доля пара в каналах. Из-за положительного парового эффекта рост пара добавляет реактивность — главная особенность РБМК.">Паросодержание (ср.)</div><div class="v"><span id="v-v">0</span><span class="u">%</span></div></div>
+  <div class="stat" id="s-pit"><div class="l" data-h="Насколько реактор «отравлен» ксеноном-135 сверх равновесия для текущей мощности. 0% — отравления нет, 100% — глубина максимальной ямы (пик примерно через 9 часов после остановки с полной мощности). Сначала ксенон растёт за счёт распада йода, затем сгорает и распадается.">Йодная яма</div><div class="v"><span id="v-pit">0</span><span class="u">%</span></div><div class="l" id="pit-sub">нет</div><div class="bar"><i id="b-pit" style="background:var(--warn)"></i></div></div>
+  <div class="stat" id="s-t"><div class="l" data-h="Максимальная температура топлива среди каналов. Выше 1900 °C — защита, выше 2800 °C — разрушение канала.">T топлива макс.</div><div class="v"><span id="v-t">0</span><span class="u">°C</span></div></div>
+</div>
+
+<div id="app">
+  <div id="left">
+<div id="ann"></div>
+    <div id="vbar">
+      <div class="layers" id="views3">
+        <button data-v="map" class="sel" data-h="Вид сверху: каждый квадрат — топливный канал, круг — стержень СУЗ (заливка = глубина погружения).">2D сверху</button>
+        <button data-v="iso" data-h="Объёмный вид реактора. Тяните мышью — вращение, колесо — масштаб.">3D</button>
+        <button data-v="side" data-h="Вид сбоку, разрез по центральному ряду: хорошо видно, как глубоко стержни зашли в зону.">Сбоку</button>
+        <button id="cut3" data-h="В 3D показывать только центральный ряд каналов, чтобы стержни не заслоняли друг друга.">Разрез</button>
+      </div>
+      <div class="layers" id="layers">
+        <button data-l="power" class="sel">Энерговыделение</button><button data-l="temp">T топлива</button>
+        <button data-l="void">Пар</button><button data-l="xenon">Ксенон</button><button data-l="burn">Выгорание</button>
+      </div>
+      <div class="legend"><canvas id="lg" width="150" height="10"></canvas><span id="lgl"></span>
+        <span><i class="sw" style="background:#4aa3ff"></i>РР <i class="sw" style="background:#3ddc84"></i>АР <i class="sw" style="background:#c58cff"></i>ЛАР <i class="sw" style="background:#ffb347"></i>УСП</span></div>
+    </div>
+    <div id="mapwrap">
+      <canvas id="map" width="600" height="600"></canvas>
+      <canvas id="cv3" width="900" height="540" style="display:none"></canvas>
+      <div id="tip"></div>
+      <div id="selbox" class="hid"><button id="selx" title="Закрыть (Esc)">×</button><div id="sel" class="help">Кликните по каналу или стержню на картограмме.</div></div>
+    </div>
+  </div>
+  <aside id="ctl">
+    <div id="scnbar">
+  <select id="scn">
+    <option value="power">Работа на 100% мощности</option>
+    <option value="half">Работа на 50% мощности</option>
+    <option value="startup">Пуск: горячий останов, стержни введены</option>
+    <option value="chernobyl">Йодная яма: ночь 26.04.1986 (200 МВт, ОЗР≈4)</option>
+  </select>
+  <button id="restart">⟲ Начать сценарий заново</button>
+  <button id="chaes" class="danger" title="Компьютер сам проводит реактор через испытания 26.04.1986: выбег ГЦН, падение расхода, АЗ-5 с положительным эффектом — и взрыв. Управление блокируется.">☢ Режим аварии на ЧАЭС</button>
+    </div>
+<div class="card"><h3 data-h="Графики последних параметров по времени модели.">Самописцы</h3>
+    <div class="charts">
+      <div><div class="t">Нейтронная мощность, % (лог. шкала)</div><canvas id="c1" width="300" height="120"></canvas></div>
+      <div><div class="t">Реактивность, β</div><canvas id="c2" width="300" height="120"></canvas></div>
+      <div><div class="t">Давление, МПа / уровень БС, %</div><canvas id="c3" width="300" height="120"></canvas></div>
+      <div><div class="t">Электрическая мощность, МВт / расход, %</div><canvas id="c4" width="300" height="120"></canvas></div>
+    </div>
+  </div>
+
+
+  <div class="grid2">
+  <div class="card">
+    <h3 data-h="Стержни-поглотители, которые вводят в зону для снижения мощности и выводят для повышения.">Система управления и защиты (СУЗ)</h3>
+    <div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">
+      <div class="az"><button class="az5" id="az5">АЗ-5</button><div class="cover" id="azcover">крышка · нажмите</div></div>
+      <div>
+        <div><button id="azreset" disabled>Сброс АЗ-5</button></div>
+        <div style="margin-top:6px;color:var(--dim);font-size:11px" id="azinfo" data-h="Состояние аварийной защиты. Нажмите на крышку, затем на АЗ-5: все стержни, кроме УСП, идут вниз за 18 секунд.">защита не сработала</div>
+      </div>
+    </div>
+    <div class="row"><label data-h="РР — ручные регулирующие стержни (153 штуки: на картограмме это РР, ЛАЗ и БАЗ, в модели они работают одинаково). Двигаются только по команде оператора. Значение — глубина погружения: 0% полностью выведен, 100% полностью введён.">Группа РР</label><input type="range" id="rr" min="0" max="100" value="12"><span class="mono" id="rrv">12%</span></div>
+    <div class="row" style="margin-top:-2px"><label></label><button data-rr="-5">выше ▲ −5</button><button data-rr="5">ниже ▼ +5</button><span class="mono" style="color:var(--dim)">факт. <span id="rrf">—</span></span></div>
+    <div class="row"><label data-h="УСП — укороченные стержни-поглотители. Привод сверху, трос поднимает стержень снизу вверх в зону (ввод); под своим весом он опускается обратно (вывод), поэтому по АЗ-5 УСП не вводятся и остаются на месте. Регулируют регулируют распределение мощности по высоте. 100% — полностью введены.">Группа УСП</label><input type="range" id="usp" min="0" max="100" value="35"><span class="mono" id="uspv">35%</span></div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:8px 0">
+    <div class="row"><label data-h="АР — автоматические регуляторы мощности. Держат мощность реактора на заданной уставке. Включаются при мощности выше 2%. Ползунок — уставка в % от номинала.">АР (общая)</label><button id="ar">АР: выкл</button><input type="range" id="arsp" min="1" max="110" value="100"><span class="mono" id="arspv">100%</span></div>
+    <div class="row"><label data-h="Глубина погружения стержней АР (0% — выведены, 100% — введены). Рабочий диапазон АР 10–95%. Если число уходит ниже ~20% — реактивности не хватает, выводите УСП/ЛАР; выше ~80% — избыток, вводите РР. На краях диапазона АР упираются и перестают регулировать.">АР: глубина</label><span class="mono" id="arpct" style="min-width:44px">—</span><div class="bar" style="flex:1"><i id="arbar"></i></div><span class="mono" id="arlim" style="color:var(--dim);font-size:11px"></span></div>
+    <div class="row"><label data-h="ЛАР — локальные автоматические регуляторы. Выравнивают энерговыделение по радиусу зоны, не давая образоваться «горячим» областям.">ЛАР (локальн.)</label><button id="lar">ЛАР: выкл</button><span style="color:var(--dim);font-size:11px">выравнивают поле энерговыделения (&gt;10%)</span></div>
+    <div class="row"><label data-h="Средняя глубина погружения каждой группы стержней.">Положение</label><span class="mono" style="color:var(--dim)">АР <span id="arf">—</span> · ЛАР <span id="larf">—</span> · УСП <span id="uspf">—</span></span></div>
+  </div>
+
+  <div class="card">
+    <h3 data-h="ГЦН гонят воду через зону. Шесть работают, два резервных. Больше шести при малом переохлаждении — кавитация и потеря расхода.">Главные циркуляционные насосы</h3>
+    <div class="pumps" id="pumps"></div>
+    <div style="color:var(--dim);font-size:11px;margin-top:6px">Источник: <b>С</b> — внешняя сеть, <b>Г</b> — шины от выбегающего генератора ТГ-8 (испытание).</div>
+    <div class="row" style="margin-top:8px"><label data-h="Внешняя сеть питает насосы. САОР — система аварийного охлаждения: добавляет холодную воду в зону, запас ограничен.">Сеть / дизели</label><button id="grid" class="on">Внешняя сеть: есть</button>
+    <button id="eccs">САОР: выкл</button><span class="mono" style="color:var(--dim)">запас <span id="eccst">100</span>%</span></div>
+  </div>
+  </div>
+
+  <div class="grid2">
+  <div class="card">
+    <h3 data-h="Путь пара от реактора на турбины и обратно воды в барабаны.">Паровой контур и питательная вода</h3>
+    <div class="row"><label data-h="Быстродействующая редукционная установка: сбрасывает лишний пар в конденсатор, не давая давлению расти. Авто — открывается сама выше 7,35 МПа; «блок.» запрещает её работу.">БРУ-К</label><button id="bruauto" class="on">авто</button><input type="range" id="bru" min="0" max="100" value="0" disabled><span class="mono" id="bruv">0%</span><button id="brublk">блок.</button></div>
+    <div class="row"><label data-h="Подача питательной воды в барабаны-сепараторы. Автомат держит уровень 50%. В ручном режиме ползунок — расход в % номинала.">Питание БС</label><button id="feedauto" class="on">авто</button><input type="range" id="feed" min="0" max="120" value="100" disabled><span class="mono" id="feedv">—</span></div>
+    <div class="row"><label data-h="Питательные электронасосы. Каждый даёт примерно 55% номинального расхода; для полной мощности нужны два.">ПЭН в работе</label><button data-fp="-1">−</button><b class="mono" id="fpn">3</b><button data-fp="1">+</button>
+       <label style="min-width:auto;margin-left:10px" data-h="Циркуляционные насосы охлаждения конденсатора. Каждый принимает около 40% номинального пара. Не хватит — вакуум ухудшится и турбины отключатся.">ЦН конденсатора</label><button data-cw="-1">−</button><b class="mono" id="cwn">3</b><button data-cw="1">+</button></div>
+    <div class="row"><label data-h="Расход пара через турбины в % от номинального.">Пар на ТГ</label><span class="mono"><span id="stm">0</span>% ном.</span>
+       <label style="min-width:auto;margin-left:10px">БРУ-К</label><span class="mono"><span id="bruf">0</span>%</span>
+       <label style="min-width:auto;margin-left:10px" data-h="Предохранительные клапаны: выбрасывают пар в атмосферу при давлении выше 8,0 МПа.">ПК</label><span class="mono"><span id="relf">0</span>%</span></div>
+    <div class="row"><label data-h="Давление в конденсаторе. Норма около 4 кПа; выше 30 кПа — потеря вакуума и отключение турбин.">Давл. конденс.</label><span class="mono"><span id="cpv">4</span> кПа</span><label style="min-width:auto;margin-left:10px" data-h="На сколько градусов вода на входе в зону холоднее кипения. Чем меньше, тем легче она закипает и тем сильнее паровой эффект.">Переохл. на входе</label><span class="mono"><span id="subv">0</span> К</span></div>
+  </div>
+
+  <div class="card">
+    <h3 data-h="Автоматические сигналы, по которым сама срабатывает АЗ-5.">Защиты реактора</h3>
+    <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px;padding:6px 8px;background:#2a1414;border:1px solid #6a2a2a;border-radius:6px;cursor:pointer" data-h="Одним флажком блокирует (или снимает блокировку) все автоматические защиты. Ручная кнопка АЗ-5 остаётся рабочей. Без защит реактор может погибнуть от разгона, потери расхода или перегрева."><input type="checkbox" id="prall"> <b>Заблокировать все защиты</b></label>
+    <div class="prot" id="prot"></div>
+    <div style="color:var(--dim);font-size:11px;margin-top:8px">Блокировка защиты отключает автоматическое срабатывание АЗ-5 по этому сигналу. Кнопка АЗ-5 работает всегда.</div>
+  </div>
+  </div>
+
+  <div class="card">
+    <h3 data-h="Две турбины по 500 МВт. Забирают пар и вырабатывают электричество.">Турбогенераторы</h3>
+    <div class="grid2" id="tgs"></div>
+  </div>
+
+  <div class="grid2">
+  <div class="card"><h3>Журнал событий</h3><div id="log"></div></div>
+  <div class="card help">
+    <h3>Как этим пользоваться</h3>
+    <ul style="margin:0;padding-left:18px">
+      <li><b>Пуск:</b> сценарий «Пуск». Поднимайте группу РР небольшими шагами (кнопка «выше»), следите за периодом: он должен быть больше 30–60 с. Когда мощность дойдёт до 3–5%, включите АР и поднимайте уставку.</li>
+      <li><b>Турбина:</b> при мощности ≳ 5% нажмите «Пуск» на ТГ — сама разгонится и синхронизируется. Затем режим «Нагрузка» и МВт.</li>
+      <li><b>Паровой эффект:</b> при малом расходе и низкой мощности пар даёт <i>положительную</i> реактивность — это и есть ловушка РБМК.</li>
+      <li><b>Ксенон:</b> после сброса мощности накапливается и «отравляет» реактор; ускорьте время (×100…×300), чтобы увидеть йодную яму.</li>
+      <li><b>АЗ-5:</b> у стержней графитовые вытеснители: если ОЗР мал, а стержни почти вынуты, начало погружения даёт короткий <i>рост</i> реактивности.</li>
+      <li>Клик по стержню — управление им по отдельности. Клик по ТВС — данные канала и замена свежей сборкой.</li>
+    </ul>
+    <p style="color:var(--dim);margin:8px 0 0">Упрощённая учебная модель: не является расчётным кодом и не отражает конкретную аварию.</p>
+  </div>
+  </div>
+
+  </aside>
+</div>
+
+<div id="htip"></div>
+<div id="flash"></div>
+<div id="chbanner">
+  <div class="chtop"><b>☢ АВАРИЯ НА ЧАЭС — по шагам</b><span id="chstep">Шаг 1 из 8</span><button id="chstop" title="Закрыть панель шагов. Реактор остаётся в текущем состоянии и продолжает работать (сценарий заново — кнопка «Начать сценарий заново»)">Выйти</button></div>
+  <div id="chtitle"></div><div id="chtext"></div><div id="chlive"></div>
+  <button id="chgo" class="danger">Далее</button>
+</div>
+<div id="over"><div class="box"><h1 id="over-t">АВАРИЯ</h1><p id="over-m"></p><button id="over-b" class="danger">Начать заново</button></div></div>
+
+<script src="sim.js?v=1797891380"></script>
+<script src="ui.js?v=1797891380"></script>
+</body>
+</html>
