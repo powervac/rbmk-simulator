@@ -22,6 +22,7 @@ function rampRGB(v) {
   }
   return ramp[4][1];
 }
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const rgb = c => `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`;
 
 /* ---------- слои карты ---------- */
@@ -127,7 +128,7 @@ mapC.addEventListener('mousemove', ev => {
 });
 mapC.addEventListener('mouseleave', () => { hoverCell = -1; tip.style.display = 'none'; });
 $('selx').onclick = () => { selCell = -1; $('selbox').classList.add('hid'); };
-addEventListener('keydown', e => { if (e.key === 'Escape') { $('selx').onclick(); setSelMode(false); } });
+addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('saves').classList.contains('show')) { savesClose(); return; } $('selx').onclick(); setSelMode(false); } });
 mapC.addEventListener('click', ev => { if (selMode) return; selCell = cellAt(ev); $('selbox').classList.remove('hid'); renderSel(true); });
 
 /* ---------- выделение группы стержней рамкой ---------- */
@@ -551,16 +552,20 @@ function begin(name) {
   chaesStop(); carry = 0;
   if (warp < 1) { warp = 1; syncWarp(); }
   if (S) setSelMode(false);
-  $('scn').value = name;
-  S = structuredClone(readyScn[name]); arTouched = false; hist.length = 0; logLen = -1; selCell = -1; $('over').classList.remove('show');
-  buildStatic(); recReset(name);
+  mount(structuredClone(readyScn[name]), true);
+  S.t = 0;
+}
+/* подключить состояние к интерфейсу; blockAll — заблокировать защиты, как при старте сценария */
+function mount(state, blockAll) {
+  $('scn').value = state.name;
+  S = state; arTouched = false; hist.length = 0; logLen = -1; selCell = -1; $('over').classList.remove('show');
+  buildStatic(); recReset(S.name);
   $('rrv').textContent = $('rr').value + '%'; $('uspv').textContent = $('usp').value + '%'; $('arspv').textContent = $('arsp').value + '%';
   syncSliders();
-  for (const k of Object.keys(S.prot)) { const c = document.querySelector(`[data-pr="${k}"]`); if (c) c.checked = PROT_OFF_DEFAULT; S.prot[k].blocked = PROT_OFF_DEFAULT; }
-  $('prall').checked = PROT_OFF_DEFAULT; pitPrev = null;
+  for (const k of Object.keys(S.prot)) { const c = document.querySelector(`[data-pr="${k}"]`); if (blockAll) S.prot[k].blocked = PROT_OFF_DEFAULT; if (c) c.checked = S.prot[k].blocked; }
+  $('prall').checked = Object.values(S.prot).every(p => p.blocked); pitPrev = null;
   $('selbox').classList.add('hid'); renderSel(true);
   addSteppers(); decorate();
-  S.t = 0;
 }
 
 /* ---------- режим «Авария на ЧАЭС»: пошаговый разбор, пользователь сам жмёт кнопки ---------- */
@@ -767,7 +772,7 @@ function updateUi() {
   if ((S.logN || 0) !== logLen) {   /* считаем по logN: сам список ограничен 300 записями, его длина перестаёт меняться */
     if (logLen >= 0) for (const l of S.log.slice(-Math.min(S.log.length, S.logN - logLen))) if (l.lvl === 'warn' || l.lvl === 'crit') toast(l.msg, l.lvl);
     logLen = S.logN || 0;
-    $('log').innerHTML = S.log.slice(-80).reverse().map(l => `<div class="${l.lvl}"><span class="t">${clock(l.t)}</span>${l.msg}</div>`).join('');
+    $('log').innerHTML = S.log.slice(-80).reverse().map(l => `<div class="${l.lvl}"><span class="t">${clock(l.t)}</span>${esc(l.msg)}</div>`).join('');
   }
   renderSel(false);
 }
@@ -806,6 +811,83 @@ function frame(ts) {
   if (!(warp >= 100 && !paused) || (frameN++ % 3) === 0) { if (viewMode === 'map') drawMap(); else draw3D(); }
   checkOver();
 }
+/* ---------- сохранения ---------- */
+/* настройки интерфейса, которых нет в состоянии модели */
+function uiDump() {
+  return { warp, layer, view: { mode: viewMode, yaw, pitch, zoom, cut }, selCell, selMode, picked: [...picked], typeOn: { ...typeOn }, arsp: +$('arsp').value, arTouched,
+    chaes: chaes && { step: chaes.step, peak: chaes.peak, boom: !!chaes.boom, auto: !!chaes.auto, text: $('chtext').textContent }, hist: hist.slice(), pitPrev: pitPrev && { ...pitPrev },
+    rec: { rows: rec.rows, events: rec.events, step: rec.step, next: rec.next, logN: rec.logN } };
+}
+/* каждое поле проверяем: чего нет или что испорчено, остаётся по умолчанию */
+function uiLoad(u) {
+  const num = (v, a, b, d) => typeof v === 'number' && v >= a && v <= b ? v : d, obj = v => v && typeof v === 'object' ? v : {};
+  if (Object.prototype.hasOwnProperty.call(LAYERS, u.layer)) document.querySelector(`#layers button[data-l="${u.layer}"]`).click();
+  const v = obj(u.view); if (['map', 'iso', 'side'].includes(v.mode)) { setView(v.mode); yaw = num(v.yaw, -1e4, 1e4, yaw); pitch = num(v.pitch, -0.2, 1.5, pitch); zoom = num(v.zoom, 0.5, 3, 1); cut = !!v.cut; $('cut3').classList.toggle('on', cut); }
+  $('arsp').value = num(u.arsp, 0, 200, S.ar.sp * 100); $('arspv').textContent = $('arsp').value + '%'; arTouched = !!u.arTouched;
+  const fin = o => o && typeof o === 'object' && Object.values(o).every(x => typeof x === 'number' && isFinite(x));
+  if (Array.isArray(u.hist)) for (const p of u.hist.slice(-MAXH)) if (fin(p) && ['t', 'pn', 'rho', 'p', 'l', 'pe', 'f'].every(k => k in p)) hist.push({ ...p });
+  if (fin(u.pitPrev) && ['t', 'x', 'slope'].every(k => k in u.pitPrev)) pitPrev = { ...u.pitPrev };
+  const r = obj(u.rec);
+  if (Array.isArray(r.rows) && Array.isArray(r.events)) {
+    rec.rows = r.rows.filter(x => Array.isArray(x) && x.length === REC_COLS.length).slice(-1600); rec.events = r.events.filter(e => e && typeof e === 'object' && typeof e.msg === 'string').slice(-600);
+    rec.step = num(r.step, 1, 1e6, 2); rec.next = num(r.next, 0, 1e12, S.t); rec.logN = num(r.logN, 0, S.logN, S.logN);
+  }
+  const c = u.chaes;
+  if (c && typeof c === 'object' && S.name === 'chernobyl' && Number.isInteger(c.step) && c.step >= 0 && c.step < CH_STEPS.length) {
+    chaes = { step: c.step, peak: num(c.peak, 0, 1e9, 0), boom: !!c.boom, auto: !!c.auto }; chaesLock(true); chaesRender(); if (typeof c.text === 'string') $('chtext').textContent = c.text;
+  } else if (u.selMode && viewMode === 'map') {
+    setSelMode(true); for (const id of Array.isArray(u.picked) ? u.picked : []) if (S.rods.some(x => x.id === id)) picked.add(id);
+    for (const t in typeOn) typeOn[t] = obj(u.typeOn)[t] !== false; syncGroup(true);
+  }
+  if (Number.isInteger(u.selCell) && Sim.KIND[u.selCell] && !selMode) { selCell = u.selCell; $('selbox').classList.remove('hid'); renderSel(true); }
+  warp = [0.1, 1, 2, 5, 10, 30, 100, 300, 1000].includes(u.warp) && (u.warp >= 1 || chaes) ? u.warp : 1;
+}
+let savesWasPaused = false;
+const savesMsg = (t, lvl) => { $('sv-msg').textContent = t; $('sv-msg').className = lvl || ''; };
+const scnName = n => { const o = $('scn').querySelector(`option[value="${n}"]`); return o ? o.textContent.split(':')[0] : n; };
+const autoName = () => `${scnName(S.name)}, ${(S.agg.Pn * 100).toPrecision(3)}%, ${clock(S.t)}`;
+const makeSave = () => Save.make(S, uiDump(), $('sv-name').value.trim() || autoName());
+function savesOpen() {
+  if (loading || !S || $('saves').classList.contains('show')) return;
+  savesWasPaused = paused; paused = true; syncWarp();   /* пока окно открыто, время стоит */
+  $('sv-name').value = ''; $('sv-name').placeholder = autoName(); savesMsg(''); $('sv-now').disabled = $('sv-file').disabled = !!S.over;
+  $('saves').classList.add('show'); savesList();
+}
+function savesClose() { $('saves').classList.remove('show'); paused = savesWasPaused; syncWarp(); }
+async function savesList() {
+  const box = $('sv-list');
+  try {
+    const all = await Save.store.all(); box.textContent = all.length ? '' : 'Сохранений пока нет.';
+    for (const s of all) {
+      const row = document.createElement('div'); row.className = 'sv'; row.dataset.id = s.id;
+      const t = document.createElement('div'); t.className = 'svt'; const b = document.createElement('b'); b.textContent = s.name;
+      const i = document.createElement('small'); i.textContent = `${new Date(s.savedAt).toLocaleString('ru')} · ${(s.blob.size / 1e6).toFixed(1)} МБ`; t.append(b, i); row.append(t);
+      const btn = (txt, cls, f) => { const e = document.createElement('button'); e.textContent = txt; e.className = cls; e.onclick = () => f(e); row.append(e); };
+      btn('Загрузить', 'svl', () => applySave(s.blob, s.name));
+      btn('В файл', 'svf', () => download(s.blob, s.name));
+      btn('Удалить', 'svd', async e => { if (!e.dataset.ask) { e.dataset.ask = 1; e.textContent = 'Точно удалить?'; e.classList.add('danger'); return; } try { await Save.store.del(s.id); savesMsg('Удалено: ' + s.name); } catch (x) { savesMsg('Не удалось удалить: ' + x.message, 'bad'); } savesList(); });
+      box.append(row);
+    }
+  } catch (e) { box.textContent = 'Браузер не даёт хранить сохранения на этой странице. Сохраняйте в файл.'; }
+}
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'rbmk ' + name.replace(/[^\wа-яё.,% -]+/gi, '-').slice(0, 60) + '.rbmk'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+async function applySave(blob, name) {
+  let d; try { d = await Save.unpack(blob); } catch (e) { savesMsg(e.message, 'bad'); return false; }
+  chaesStop(); setSelMode(false); carry = 0;
+  mount(d.S, false); uiLoad(d.ui);
+  $('saves').classList.remove('show'); paused = true; effWarp = warp; syncWarp(); sizeMap(); updateUi(); if (hist.length > 1) drawCharts();
+  toast('Загружено: ' + (d.name || name || 'сохранение') + '. Время стоит на паузе: чтобы продолжить, выберите скорость.', 'info');
+  return true;
+}
+$('saveb').onclick = savesOpen; $('over-load').onclick = savesOpen; $('sv-x').onclick = savesClose;
+$('sv-now').onclick = async () => { const d = makeSave(); $('sv-now').disabled = true; try { await Save.store.put(d); savesMsg('Сохранено: ' + d.name, 'ok'); $('sv-name').value = ''; } catch (e) { savesMsg('Не удалось сохранить в браузере: ' + e.message + '. Сохраните в файл.', 'bad'); } $('sv-now').disabled = false; savesList(); };
+$('sv-name').onkeydown = e => { if (e.key === 'Enter' && !$('sv-now').disabled) $('sv-now').click(); };
+$('sv-file').onclick = async () => { const d = makeSave(); try { download(await Save.pack(d), d.name); savesMsg('Файл сохранён в загрузки: ' + d.name, 'ok'); } catch (e) { savesMsg('Не удалось создать файл: ' + e.message, 'bad'); } };
+$('sv-open').onclick = () => $('sv-in').click();
+$('sv-in').onchange = async e => { const f = e.target.files[0]; if (f) await applySave(f, f.name); e.target.value = ''; };
+
 window.addEventListener('resize', sizeMap);
 new ResizeObserver(() => requestAnimationFrame(sizeMap)).observe($('mapwrap'));
 window.__rbmk = { get S() { return S; }, Sim };

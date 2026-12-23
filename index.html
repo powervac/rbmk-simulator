@@ -109,6 +109,11 @@ details summary{cursor:pointer;color:var(--blue)}
 
 #over{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:50;text-align:center}
 #over.show{display:flex}
+#saves{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:75}#saves.show{display:flex}
+#saves .box{background:#141c26;border:1px solid #33414f;border-radius:10px;padding:16px;width:min(560px,calc(100% - 24px));max-height:calc(100% - 24px);display:flex;flex-direction:column;gap:10px;box-sizing:border-box}
+.svh{display:flex;justify-content:space-between;align-items:center;font-size:16px}.svr{display:flex;gap:8px;flex-wrap:wrap}#sv-name{flex:1;min-width:160px;font:inherit;color:var(--txt);background:#0a0e12;border:1px solid #33414f;border-radius:4px;padding:6px 8px}
+#sv-list{overflow:auto;min-height:40px;color:var(--dim)}.sv{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid #26323e}.svt{flex:1;min-width:180px;color:var(--txt);overflow-wrap:anywhere}.svt small{display:block}#saves small{color:var(--dim)}
+#sv-msg:empty{display:none}#sv-msg.ok{color:var(--ok)}#sv-msg.bad{color:var(--crit)}
 #loading{position:fixed;inset:0;background:#0a0e12cc;display:none;align-items:center;justify-content:center;z-index:80;text-align:center;font-size:18px}#loading.show{display:flex}
 @media (max-width:800px),(max-height:700px){body:has(#over.show) #chbanner{display:none}}
 #over .box{background:#1a0b0b;border:2px solid var(--crit);border-radius:10px;padding:28px 40px;max-width:560px}
@@ -171,6 +176,7 @@ body.chaes #ctl{pointer-events:none;opacity:.55}
   <div class="warps" id="warps">
     <button data-w="1" class="on">×1</button><button data-w="2">×2</button><button data-w="5">×5</button>
     <button data-w="10">×10</button><button data-w="30">×30</button><button data-w="100">×100</button><button data-w="300">×300</button><button data-w="1000" title="Быстрая перемотка: нейтронное поле считается короткими окнами, а ксенон, йод и выгорание продвигаются скачком. Резкие переходные процессы смотрите на ×1…×30">×1000</button>
+    <button id="saveb" data-h="Сохранить состояние реактора со всеми настройками или вернуться к сохранённому. Можно хранить в браузере или в файле.">💾 Сохранения</button>
     <span class="pwrap"><button id="pause">⏸ Пауза</button><button id="cplog" data-h="Копирует в буфер обмена историю этого сеанса в формате JSON: параметры реактора по времени, действия оператора и события из журнала. Появляется на паузе. Вставьте текст в чат, чтобы разобрать, что произошло.">📋 Скопировать лог</button></span>
   </div>
   <div>время: <span id="clock">00:00:00</span> <span id="eff" class="mono" style="color:var(--dim)"></span></div>
@@ -325,10 +331,18 @@ body.chaes #ctl{pointer-events:none;opacity:.55}
   <div id="chtitle"></div><div id="chtext"></div><div id="chlive"></div>
   <button id="chgo" class="danger">Далее</button>
 </div>
+<div id="saves"><div class="box">
+  <div class="svh"><b>Сохранения</b><button id="sv-x" title="Закрыть">✕</button></div>
+  <div class="svr"><input id="sv-name" maxlength="80" aria-label="Название сохранения"><button id="sv-now" class="on">Сохранить</button></div>
+  <div class="svr"><button id="sv-file">⬇ Сохранить в файл</button><button id="sv-open">⬆ Загрузить из файла</button><input type="file" id="sv-in" accept=".rbmk,.json,.gz" hidden></div>
+  <div id="sv-msg" role="status"></div><div id="sv-list"></div>
+  <small>Список хранится в этом браузере на этом компьютере. Чтобы перенести сохранение или не потерять его при очистке браузера, сохраните в файл.</small>
+</div></div>
 <div id="loading" class="show"><div>Рассчитываю исходное состояние реактора…<br><small>несколько секунд</small></div></div>
-<div id="over"><div class="box"><h1 id="over-t">АВАРИЯ</h1><p id="over-m"></p><button id="over-log">📋 Скопировать лог</button> <button id="over-b" class="danger">Начать заново</button></div></div>
+<div id="over"><div class="box"><h1 id="over-t">АВАРИЯ</h1><p id="over-m"></p><button id="over-load">📂 Загрузить сохранение</button> <button id="over-log">📋 Скопировать лог</button> <button id="over-b" class="danger">Начать заново</button></div></div>
 
-<script src="sim.js?v=1798060000"></script>
-<script src="ui.js?v=1798060000"></script>
+<script src="sim.js?v=1798070000"></script>
+<script src="save.js?v=1798070000"></script>
+<script src="ui.js?v=1798070000"></script>
 </body>
 </html>
