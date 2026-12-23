@@ -5,6 +5,8 @@ const NG = Sim.NG, CS = 12, CC = Sim.CC, SCU = Sim.SC;   // 1 клетка = 1 �
 const TYPE_COL = { RR: '#4aa3ff', AR: '#3ddc84', LAR: '#c58cff', USP: '#ffb347' };
 const TYPE_NAME = Sim.TYPE_NAME;
 let S, warp = 1, paused = false, effWarp = 1, layer = 'power', selCell = -1, hoverCell = -1;
+let selType = null, box = null;   /* выделение группы стержней: тип и рамка на карте */
+const picked = new Set();
 let frameN = 0, pitPrev = null, logLen = -1, lastUi = 0, lastChart = 0, azCoverT = 0;
 const hist = [];
 const MAXH = 300;
@@ -66,11 +68,14 @@ function drawMap() {
   for (const r of S.rods) {
     const i = r.cell, cx = (i % NG) * CS + CS / 2, cy = ((i / NG) | 0) * CS + CS / 2, R = 4.6;
     mg.save(); mg.beginPath(); mg.arc(cx, cy, R, 0, 7); mg.clip();
+    mg.globalAlpha = selType && r.type !== selType ? 0.25 : 1;
     mg.fillStyle = '#05080b'; mg.fillRect(cx - R, cy - R, 2 * R, 2 * R);
     mg.fillStyle = TYPE_COL[r.type]; mg.fillRect(cx - R, cy + R - 2 * R * r.pos, 2 * R, 2 * R * r.pos);
     mg.restore();
+    mg.globalAlpha = selType && r.type !== selType ? 0.25 : 1;
     mg.lineWidth = 1.6; mg.strokeStyle = TYPE_COL[r.type]; mg.beginPath(); mg.arc(cx, cy, R, 0, 7); mg.stroke();
-    mg.lineWidth = 1;
+    mg.globalAlpha = 1; mg.lineWidth = 1;
+    if (selType && picked.has(r.id)) { mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.strokeRect(cx - R - 1.5, cy - R - 1.5, 2 * R + 3, 2 * R + 3); mg.lineWidth = 1; }
     if (Math.abs(r.mv || 0) > 0.004) {
       const up = r.mv < 0, ph = (performance.now() / 300) % 1;
       mg.strokeStyle = '#fff'; mg.globalAlpha = 1 - ph; mg.lineWidth = 2; mg.beginPath(); mg.arc(cx, cy, R + 1 + ph * 2.5, 0, 7); mg.stroke(); mg.globalAlpha = 1; mg.lineWidth = 1;
@@ -81,6 +86,8 @@ function drawMap() {
   }
   const hl = c => { if (c < 0) return; const x = (c % NG) * CS, y = ((c / NG) | 0) * CS; mg.strokeRect(x + 1, y + 1, CS - 2, CS - 2); };
   mg.lineWidth = 2; mg.strokeStyle = '#fff'; hl(selCell); mg.strokeStyle = '#ffffff66'; hl(hoverCell); mg.lineWidth = 1;
+  if (box) { const x = Math.min(box.x0, box.x1), y = Math.min(box.y0, box.y1), w = Math.abs(box.x1 - box.x0), h = Math.abs(box.y1 - box.y0);
+    mg.fillStyle = '#ffffff22'; mg.fillRect(x, y, w, h); mg.strokeStyle = '#fff'; mg.setLineDash([6, 4]); mg.strokeRect(x, y, w, h); mg.setLineDash([]); }
 }
 
 function cellAt(ev) {
@@ -105,8 +112,76 @@ mapC.addEventListener('mousemove', ev => {
 });
 mapC.addEventListener('mouseleave', () => { hoverCell = -1; tip.style.display = 'none'; });
 $('selx').onclick = () => { selCell = -1; $('selbox').classList.add('hid'); };
-addEventListener('keydown', e => { if (e.key === 'Escape') $('selx').onclick(); });
-mapC.addEventListener('click', ev => { selCell = cellAt(ev); $('selbox').classList.remove('hid'); renderSel(true); });
+addEventListener('keydown', e => { if (e.key === 'Escape') { $('selx').onclick(); setSelType(null); } });
+mapC.addEventListener('click', ev => { if (selType) return; selCell = cellAt(ev); $('selbox').classList.remove('hid'); renderSel(true); });
+
+/* ---------- выделение группы стержней рамкой ---------- */
+const RAUTO = { AR: true, LAR: true };
+const pickedRods = () => S.rods.filter(r => picked.has(r.id));
+function setSelType(t) {
+  if (t && chaes) { toast('В пошаговом режиме аварии управление стержнями заблокировано.', 'warn'); return; }
+  selType = t; picked.clear(); box = null;
+  document.querySelectorAll('#rtypes button').forEach(b => b.classList.toggle('on', b.dataset.rt === t));
+  mapC.style.touchAction = t ? 'none' : '';
+  $('grpbox').classList.toggle('hid', !t); if (S) sizeMap();
+  if (t) { $('selx').onclick(); if (viewMode !== 'map') setView('map'); syncGroup(true); }
+}
+function syncGroup(reset) {
+  if (!selType) return;
+  const rs = pickedRods(), n = rs.length, total = S.rods.filter(r => r.type === selType).length;
+  $('gr-title').textContent = TYPE_NAME[selType] + ': выбрано ' + n + ' из ' + total;
+  $('gr-title').style.color = TYPE_COL[selType];
+  for (const id of ['gr-s', 'gr-in', 'gr-out', 'gr-none']) $(id).disabled = !n;
+  $('gr-s').parentElement.querySelectorAll('button.stp').forEach(b => b.disabled = !n);
+  const manual = S.rods.filter(r => r.type === selType && r.manual).length;
+  $('gr-auto').style.display = RAUTO[selType] ? '' : 'none'; $('gr-auto').disabled = !manual;
+  if (reset) { $('gr-s').value = n ? Math.round(rs.reduce((s, r) => s + r.target, 0) / n * 100) : 0; $('gr-v').textContent = n ? $('gr-s').value + '%' : '—'; }
+  $('gr-info').textContent = !n ? 'Обведите стержни мышью (Shift — добавить) или щёлкайте по одному.'
+    : 'Глубина сейчас: ' + (rs.reduce((s, r) => s + r.pos, 0) / n * 100).toFixed(0) + '%. 0% — выведены, 100% — введены.' + (manual ? ' Вручную (без автоматики): ' + manual + '.' : '') + (S.az5 ? ' Сработала АЗ-5.' : '');
+}
+let grLogT = 0;
+function groupSet(v) {
+  const rs = pickedRods(); if (!rs.length) return;
+  for (const r of rs) { r.target = v / 100; if (RAUTO[r.type]) r.manual = true; }
+  $('gr-s').value = v; $('gr-v').textContent = v + '%';
+  clearTimeout(grLogT); grLogT = setTimeout(() => Sim.log(S, `Стержни ${TYPE_NAME[rs[0].type]} №${rs.map(r => r.id).join(', ')}: уставка глубины ${v}%` + (RAUTO[rs[0].type] ? ' (отключены от автоматики)' : ''), 'info'), 700);
+  syncGroup();
+}
+function releaseRods(type) {
+  const rs = S.rods.filter(r => r.type === type && r.manual); if (!rs.length) return;
+  for (const r of rs) { r.manual = false; r.zref = undefined; }
+  if (type === 'AR') { S.ar.pos = avgPos('AR'); S.ar.i = 0; }
+  Sim.log(S, `${TYPE_NAME[type]}: ${rs.length} стерж. возвращены автоматике`, 'info');
+}
+document.querySelectorAll('#rtypes button').forEach(b => b.onclick = () => setSelType(selType === b.dataset.rt ? null : b.dataset.rt));
+$('grpx').onclick = () => setSelType(null);
+$('gr-s').oninput = e => groupSet(+e.target.value);
+$('gr-in').onclick = () => groupSet(100);
+$('gr-out').onclick = () => groupSet(0);
+$('gr-all').onclick = () => { for (const r of S.rods) if (r.type === selType) picked.add(r.id); syncGroup(true); };
+$('gr-none').onclick = () => { picked.clear(); syncGroup(true); };
+$('gr-auto').onclick = () => { releaseRods(selType); syncGroup(true); };
+const mapXY = ev => { const r = mapC.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * mapC.width, (ev.clientY - r.top) / r.height * mapC.height]; };
+mapC.addEventListener('pointerdown', ev => {
+  if (!selType || ev.button !== 0) return; ev.preventDefault(); mapC.setPointerCapture(ev.pointerId);
+  const [x, y] = mapXY(ev); box = { x0: x, y0: y, x1: x, y1: y, cx: ev.clientX, cy: ev.clientY };
+});
+mapC.addEventListener('pointermove', ev => { if (box) [box.x1, box.y1] = mapXY(ev); });
+mapC.addEventListener('pointercancel', () => { box = null; });
+mapC.addEventListener('pointerup', ev => {
+  if (!box) return;
+  const b = box; box = null;
+  if (Math.hypot(ev.clientX - b.cx, ev.clientY - b.cy) < 5) {   /* щелчок: добавить или убрать один стержень */
+    const c = cellAt(ev), r = S.rods.find(r => r.cell === c && r.type === selType);
+    if (r) picked.has(r.id) ? picked.delete(r.id) : picked.add(r.id);
+  } else {
+    [b.x1, b.y1] = mapXY(ev);
+    const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
+    if (!ev.shiftKey) picked.clear();
+    for (const r of S.rods) { if (r.type !== selType) continue; const x = (r.cell % NG + 0.5) * CS, y = ((r.cell / NG | 0) + 0.5) * CS; if (x >= x0 && x <= x1 && y >= y0 && y <= y1) picked.add(r.id); }
+  }
+  syncGroup(true);
+});
 
 /* ---------- панель выбранного канала ---------- */
 function renderSel(force) {
@@ -121,10 +196,11 @@ function renderSel(force) {
       el.innerHTML = `<h4 style="color:${TYPE_COL[r.type]}">Стержень ${TYPE_NAME[r.type]}${r.def.sub ? ' (' + r.def.sub + ')' : ''} №${r.id}</h4>
       <div class="kv"><span>Глубина</span><span class="mono" id="sr-p"></span><span>Уставка</span><span class="mono" id="sr-t"></span></div>
       <div class="row"><input type="range" id="sr-s" min="0" max="100" style="flex:1"><button id="sr-in">▼ ввести</button><button id="sr-out">▲ вывести</button></div>
-      <div style="color:var(--dim);font-size:11px">${r.type === 'RR' ? 'Ручной стержень: управляется оператором.' : r.type === 'USP' ? 'Укороченный поглотитель: вводится снизу, выравнивает поле по высоте.' : 'Автоматический стержень: перемещается регулятором при включённом АР/ЛАР, при ручном вмешательстве регулятор перехватит.'}</div>`;
-      $('sr-s').oninput = e => { r.target = e.target.value / 100; if (r.type === 'AR') S.ar.pos = r.target; };
-      $('sr-in').onclick = () => { r.target = 1; $('sr-s').value = 100; };
-      $('sr-out').onclick = () => { r.target = 0; $('sr-s').value = 0; };
+      <div style="color:var(--dim);font-size:11px">${r.type === 'RR' ? 'Ручной стержень: управляется оператором.' : r.type === 'USP' ? 'Укороченный поглотитель: вводится снизу, выравнивает поле по высоте.' : 'Автоматический стержень. Если двигать его вручную, регулятор перестаёт им управлять, пока вы не выключите и снова не включите АР/ЛАР (или не нажмёте «Вернуть автоматике» в выделении по типу).'}</div>`;
+      const set1 = v => { r.target = v; if (RAUTO[r.type]) r.manual = true; };
+      $('sr-s').oninput = e => set1(e.target.value / 100);
+      $('sr-in').onclick = () => { set1(1); $('sr-s').value = 100; };
+      $('sr-out').onclick = () => { set1(0); $('sr-s').value = 0; };
       $('sr-s').value = Math.round(r.target * 100); addSteppers(el);
     }
     $('sr-p').textContent = (r.pos * 100).toFixed(1) + '%'; $('sr-t').textContent = (r.target * 100).toFixed(0) + '%';
@@ -378,8 +454,9 @@ $('ar').onclick = () => {
     arTouched = false;
     Sim.log(S, 'АР включены: уставка ' + (S.ar.sp * 100).toFixed(1) + '% (сейчас ' + (S.agg.Pn * 100).toFixed(1) + '%), мощность выходит на неё плавно.', 'ok');
   } else { S.ar.on = false; Sim.log(S, 'АР отключены оператором', 'info'); }
+  if (S.ar.on) releaseRods('AR');
 };
-$('lar').onclick = () => { if (S.az5) { toast('ЛАР включить нельзя: сработала АЗ-5.', 'warn'); return; } S.lar.on = !S.lar.on; Sim.log(S, 'ЛАР ' + (S.lar.on ? 'включены' : 'отключены'), 'info'); };
+$('lar').onclick = () => { if (S.az5) { toast('ЛАР включить нельзя: сработала АЗ-5.', 'warn'); return; } S.lar.on = !S.lar.on; if (S.lar.on) releaseRods('LAR'); Sim.log(S, 'ЛАР ' + (S.lar.on ? 'включены' : 'отключены'), 'info'); };
 $('grid').onclick = () => {
   S.gridOK = !S.gridOK;
   Sim.log(S, S.gridOK ? 'Внешняя сеть восстановлена' : 'ПОТЕРЯ ВНЕШНЕЙ СЕТИ: ГЦН и ПЭН на сетевом питании обесточены', S.gridOK ? 'ok' : 'crit');
@@ -424,6 +501,7 @@ document.querySelectorAll('#layers button').forEach(b => b.onclick = () => {
 const PROT_OFF_DEFAULT = true;
 function start(name, keepChaes) {
   if (!keepChaes) chaesStop();
+  setSelType(null);
   S = Sim.create(name); arTouched = false; hist.length = 0; logLen = -1; selCell = -1; $('over').classList.remove('show');
   buildStatic(); recReset(name);
   $('rrv').textContent = $('rr').value + '%'; $('uspv').textContent = $('usp').value + '%'; $('arspv').textContent = $('arsp').value + '%';
@@ -453,6 +531,7 @@ function chaesStart() {
   $('scn').value = 'chernobyl'; start('chernobyl', true);
   for (const k of Object.keys(S.prot)) { const on = ['tg', 'level', 'pressure'].includes(k); S.prot[k].blocked = on; const c = document.querySelector(`[data-pr="${k}"]`); if (c) c.checked = on; }
   $('prall').checked = false;
+  setSelType(null);
   chaes = { step: 0, peak: 0, boom: false, done: false };
   warp = 1; paused = false; syncWarp(); document.body.classList.add('chaes');
   Sim.log(S, 'Режим «Авария на ЧАЭС»: ночь 26.04.1986. Нажимайте кнопки в нижней панели по шагам.', 'warn');
@@ -658,7 +737,7 @@ function frame(ts) {
     effWarp = effWarp * 0.9 + 0.1 * (done / dt);
     recSample();
   }
-  if (ts - lastUi > 100) { lastUi = ts; updateUi(); }
+  if (ts - lastUi > 100) { lastUi = ts; updateUi(); syncGroup(); }
   if (ts - lastChart > 250 && !paused && !S.over) {
     lastChart = ts;
     hist.push({ t: S.t, pn: S.agg.Pn * 100, rho: S.rhoEff / Sim.BETA, p: S.P, l: S.L, pe: S.pe });

@@ -183,7 +183,7 @@ const ROD_BUF = new Float64Array(NZ);
 function control(S, dt) {
   const a = S.agg, Pn = a.Pn;
   // период
-  if (S.ar.on && !S.az5) {
+  if (S.ar.on && !S.az5 && S.rods.some(r => r.type === 'AR' && !r.manual)) {
     if (Pn < 0.02) { S.ar.on = false; log(S, 'АР отключены: мощность ниже диапазона АР (2%)', 'warn'); }
     else {
       const dsp = S.ar.sp - S.ar.cur, mx = 0.004 * dt * Math.max(1, S.ar.cur * 8);
@@ -208,7 +208,7 @@ function control(S, dt) {
           ? 'ВНИМАНИЕ: АР ушли ниже 20% глубины и продолжают выходить — реактивности не хватает (ксенон). Выводите УСП и ЛАР (РР почти не помогают, они стоят неглубоко), пока АР не упёрлись. Скорость сброшена на ×1.'
           : 'ВНИМАНИЕ: АР введены глубже 80% — избыток реактивности. Введите РР, чтобы вернуть АР в середину диапазона. Скорость сброшена на ×1.', 'warn');
       } else if (S.ar.early && np > 0.28 && np < 0.72) S.ar.early = false;
-      for (const r of S.rods) if (r.type === 'AR') r.target = np;
+      for (const r of S.rods) if (r.type === 'AR' && !r.manual) r.target = np;
     }
   }
   if (!S.lar.on) { for (const r of S.rods) if (r.type === 'LAR') r.zref = undefined; }
@@ -217,7 +217,7 @@ function control(S, dt) {
     S.larAcc = 0;
     /* каждая ЛАР держит отношение мощности своей зоны к средней по реактору на том уровне, который был при включении
        (у центральных зон оно выше 1, у периферийных ниже — сравнивать с единицей нельзя: ЛАР упрутся в 100% и 0%) */
-    for (const r of S.rods) if (r.type === 'LAR') {
+    for (const r of S.rods) if (r.type === 'LAR' && !r.manual) {
       let z = 0; const nzf = S.nz; for (const f of r.def.zone) for (let zz = 0; zz < NZ; zz++) z += nzf[zz * NN + f]; z /= r.def.zone.length * NZ;
       const q = z / Pn;
       if (r.zref === undefined) { r.zref = q; r.base = r.target; }

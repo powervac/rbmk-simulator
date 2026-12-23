@@ -138,8 +138,11 @@ html,body{height:100%;overflow:hidden}
 #cv3{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;border-radius:0}
 #selbox{position:absolute;right:10px;bottom:10px;width:280px;max-height:60%;overflow:auto;background:#10161cee;border:1px solid var(--line);border-radius:8px;padding:8px 10px;z-index:4}
 #sel{min-height:0}
+#rtypes{display:inline-flex;gap:4px}#rtypes button{padding:2px 8px;font-size:11px;display:inline-flex;align-items:center;gap:4px}#rtypes button.on{outline:2px solid #fff;background:#2a3a4c;color:#fff}
+#grpbox{position:relative;margin:0 10px 8px;background:#10161c;border:1px solid var(--line);border-radius:8px;padding:8px 10px;z-index:4;font-size:12px}
+#grpbox.hid{display:none}#grpbox .row{margin:6px 0 0;gap:6px;flex-wrap:nowrap}#grpbox button{padding:2px 8px;font-size:11px;white-space:nowrap}#grpbox button#grpx{padding:0;font-size:18px}#grpx{position:absolute;right:6px;top:4px;width:24px;height:24px;padding:0;line-height:1;font-size:18px;background:transparent;border:0;color:var(--dim);cursor:pointer}
 #selbox.hid{display:none}#selx{position:absolute;right:6px;top:4px;width:24px;height:24px;padding:0;line-height:1;font-size:18px;background:transparent;border:0;color:var(--dim);cursor:pointer}#selx:hover{color:#fff}
-@media (max-width:1000px){html,body{overflow:auto}#app{display:block;height:auto}#left{height:80vh}#ctl{overflow:visible}}
+@media (max-width:1000px){html,body{overflow:auto}#app{display:block;height:auto}#left{height:80vh}#left:has(#grpbox:not(.hid)){height:calc(80vh + 95px)}#ctl{overflow:visible}}
 #toast{position:absolute;left:50%;top:12px;transform:translateX(-50%);max-width:70%;padding:9px 14px;border-radius:8px;background:#2b2209ee;border:1px solid #a77a22;color:#ffe2a0;font-size:13px;z-index:6;transition:opacity .4s;pointer-events:none}
 #toast.crit{background:#3a1010ee;border-color:#c04040;color:#ffd0d0}
 .stp{min-width:26px;padding:2px 6px;font-weight:700;line-height:1.2;flex:none}
@@ -199,7 +202,12 @@ body.chaes #ctl{pointer-events:none;opacity:.55}
         <button data-l="void">Пар</button><button data-l="xenon">Ксенон</button><button data-l="burn">Выгорание</button>
       </div>
       <div class="legend"><canvas id="lg" width="150" height="10"></canvas><span id="lgl"></span>
-        <span><i class="sw" style="background:#4aa3ff"></i>РР <i class="sw" style="background:#3ddc84"></i>АР <i class="sw" style="background:#c58cff"></i>ЛАР <i class="sw" style="background:#ffb347"></i>УСП</span></div>
+        <span id="rtypes"><button data-rt="RR"><i class="sw" style="background:#4aa3ff"></i>РР</button><button data-rt="AR"><i class="sw" style="background:#3ddc84"></i>АР</button><button data-rt="LAR"><i class="sw" style="background:#c58cff"></i>ЛАР</button><button data-rt="USP"><i class="sw" style="background:#ffb347"></i>УСП</button></span><span class="rthint">← выбрать стержни</span></div>
+    </div>
+    <div id="grpbox" class="hid"><button id="grpx" title="Закрыть (Esc)">×</button>
+      <div><b id="gr-title"></b> <button id="gr-all" title="Выбрать все стержни этого типа">Все</button> <button id="gr-none" title="Снять выделение">Снять</button> <button id="gr-auto" title="Снова отдать эти стержни автоматике">Вернуть автоматике</button></div>
+      <div class="row"><button id="gr-out" title="0%: полностью вывести из зоны">▲ Вывести</button><input type="range" id="gr-s" min="0" max="100" style="flex:1;min-width:80px"><span class="mono" id="gr-v" style="min-width:36px"></span><button id="gr-in" title="100%: полностью ввести в зону">▼ Ввести</button></div>
+      <div id="gr-info" style="color:var(--dim);font-size:11px;margin-top:4px"></div>
     </div>
     <div id="mapwrap">
       <canvas id="map" width="600" height="600"></canvas>
@@ -294,7 +302,7 @@ body.chaes #ctl{pointer-events:none;opacity:.55}
       <li><b>Паровой эффект:</b> при малом расходе и низкой мощности пар даёт <i>положительную</i> реактивность — это и есть ловушка РБМК.</li>
       <li><b>Ксенон:</b> после сброса мощности накапливается и «отравляет» реактор; ускорьте время (×100…×300), чтобы увидеть йодную яму.</li>
       <li><b>АЗ-5:</b> у стержней графитовые вытеснители: если ОЗР мал, а стержни почти вынуты, начало погружения даёт короткий <i>рост</i> реактивности.</li>
-      <li>Клик по стержню — управление им по отдельности. Клик по ТВС — данные канала и замена свежей сборкой.</li>
+      <li>Клик по стержню — управление им по отдельности. Чтобы управлять несколькими: нажмите тип (РР, АР, ЛАР, УСП) над картой и обведите стержни мышью. Клик по ТВС — данные канала и замена свежей сборкой.</li>
     </ul>
     <p style="color:var(--dim);margin:8px 0 0">Упрощённая учебная модель: не является расчётным кодом и не отражает конкретную аварию.</p>
   </div>
@@ -312,7 +320,7 @@ body.chaes #ctl{pointer-events:none;opacity:.55}
 </div>
 <div id="over"><div class="box"><h1 id="over-t">АВАРИЯ</h1><p id="over-m"></p><button id="over-b" class="danger">Начать заново</button></div></div>
 
-<script src="sim.js?v=1797902849"></script>
-<script src="ui.js?v=1797902849"></script>
+<script src="sim.js?v=1798039858"></script>
+<script src="ui.js?v=1798039858"></script>
 </body>
 </html>
