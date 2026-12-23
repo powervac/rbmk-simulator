@@ -361,7 +361,8 @@ function step(S, dt) {
   }
   const corr = S.corrz, nA = ACTZ.length, idt = 1 / dt;
   for (let k = 0; k < nA; k++) { const idx = ACTZ[k]; n2z[idx] = R[idx] + corr[idx] * dt; }   /* тёплый старт: поправка диффузии с прошлого шага */
-  for (let sw = 0; sw < NSWEEP; sw++) {
+  const sweeps = dt > 1.5 * DT ? NSWEEP + 2 : NSWEEP;   /* на крупном шаге связь между ячейками сильнее: трёх проходов мало, подкритичный реактор раскачивается */
+  for (let sw = 0; sw < sweeps; sw++) {
     for (let k = 0; k < nA; k++) {
       const idx = ACTZ[k], j = idx * 6;
       n2z[idx] += OMEGA * ((R[idx] + kd * (n2z[NBZ[j]] + n2z[NBZ[j + 1]] + n2z[NBZ[j + 2]] + n2z[NBZ[j + 3]]) + kdz * (n2z[NBZ[j + 4]] + n2z[NBZ[j + 5]])) * kden - n2z[idx]);
