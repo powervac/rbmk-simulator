@@ -287,7 +287,7 @@ function step(S, dt) {
   /* медленные процессы (теплофизика, пар, ксенон, выгорание) считаем с шагом SLOWT: их постоянные времени >= 2 с,
      нейтронную кинетику — на каждом шаге DT. Теплоноситель греется снизу вверх: пар (и его положительный эффект) нарастает по высоте. */
   S.slowAcc += dt;
-  let newDead = 0;
+  let newDead = 0, newHot = 0;
   const a = S.agg;
   if (S.slowAcc >= (dt > 0.03 ? SLOWB : SLOWT)) {
     const ds = S.slowAcc; S.slowAcc = 0;
@@ -321,7 +321,7 @@ function step(S, dt) {
         rhoSz[idx] = KF * (enr[i] * 0.5 * (1 - 0.30 * burnz[idx] / 1500) - 0.8) + PROF[i] + S.bias + aV * v + AD * (tfn - 300) - AX * xv + gr;
         sV += v; sTf += tfn; sDec += da + db;
         if (tfn > mxTf) mxTf = tfn;
-        if (tfn > 2800 && !dead[i]) { dead[i] = 1; newDead++; }
+        if (tfn > 2800 && !dead[i]) { dead[i] = 1; newDead++; newHot++; }
       }
     }
     for (let k = 0; k < NF; k++) {   /* качество пара на выходе из канала (по нему идёт выработка пара) */
@@ -379,7 +379,7 @@ function step(S, dt) {
 
   if (newDead) {
     S.deadCount += newDead; S.P += 0.35 * newDead / (SC * SC);
-    log(S, 'РАЗРУШЕНИЕ ТВС: перегрев топлива >2800 °C (' + newDead + ' кан.)', 'crit');
+    log(S, 'РАЗРУШЕНИЕ ТВС: ' + (newHot === newDead ? 'топливо горячее 2800 °C' : newHot ? 'всплеск мощности и перегрев топлива' : 'всплеск мощности разорвал топливо') + ' (' + newDead + ' кан.)', 'crit');
     if (S.deadCount >= Math.round(6 * SC * SC)) S.over = 'explosion';
   }
 
@@ -406,20 +406,20 @@ function step(S, dt) {
   S.P = clamp(P + (S.sProd - cons - 0.003) * 0.15 * dt, 0.1, 14);
   S.consum = cons;
   // конденсатор
-  const Lc = fsum + S.bru.v, cap = S.cw * 0.40;
-  if (Lc > cap) S.cp += (Lc - cap) * 8 * dt; else if (S.cw > 0) S.cp += (4 - S.cp) * dt / 12;   /* без охлаждающей воды вакуум сам не восстановится */
+  const Lc = fsum + S.bru.v, cwOn = S.gridOK ? S.cw : 0, cap = cwOn * 0.40;   /* циркуляционные насосы питаются от сети */
+  if (Lc > cap) S.cp += (Lc - cap) * 8 * dt; else if (cwOn > 0) S.cp += (4 - S.cp) * dt / 12;   /* без охлаждающей воды вакуум сам не восстановится */
   S.cp = clamp(S.cp, 3.5, 100);
   // питательная вода
   const fcap = S.gridOK ? S.feed.n * 0.55 : 0;
   let dem;
   if (S.feed.auto) {
     S.feed.i = clamp(S.feed.i + (50 - S.L) * 0.0002 * dt, -0.3, 0.5);
-    dem = S.sProd + 0.015 * (50 - S.L) + S.feed.i;
+    dem = S.sProd - Fecc + 0.015 * (50 - S.L) + S.feed.i;
   } else dem = S.feed.man;
   dem = clamp(dem, 0, fcap);
   S.feed.cur += clamp(dem - S.feed.cur, -0.05 * dt, 0.05 * dt);
   if (S.feed.cur > fcap) S.feed.cur = fcap;
-  S.L = clamp(S.L + (S.feed.cur - S.sProd) * 1.2 * dt, 0, 100);
+  S.L = clamp(S.L + (S.feed.cur + Fecc - S.sProd) * 1.2 * dt, 0, 100);   /* вода САОР тоже приходит в барабаны */
   if (S.gridOK === false) S.blackoutT += dt; else S.blackoutT = 0;
   // графит
   const tgt = Ts + 380 * Math.min(1.2, a.Pn + a.Pdec);
@@ -452,7 +452,7 @@ function tgStep(S, t, dt, press, houseLoad) {
         t.ip = clamp(t.ip + (S.P - S.psp) * 0.08 * dt, 0.02, 1);
         vt = clamp(t.ip + 0.5 * (S.P - S.psp), 0.02, 1);
       }
-    } else if (t.gen === 'house') vt = 0;
+    } else if (t.gen === 'house') { vt = 0; rate = 2; }   /* стопорные клапаны закрываются быстро, иначе ротор без нагрузки разгоняется */
   } else if (t.st === 'tripped') { vt = 0; rate = 2; }
   else vt = 0;
   if (t.st === 'stopped') t.v = 0;
@@ -467,7 +467,7 @@ function tgStep(S, t, dt, press, houseLoad) {
   } else {
     if (t.gen === 'house') { Pe = houseLoad; t.pe = Pe * 500; } else t.pe = 0;
     t.E = Math.max(0, t.E + (Pm - Pe - 0.012 * t.E) / 4 * dt);
-    if (t.E < 0.0004 && t.st === 'tripped') t.st = 'stopped';
+    if (t.E < 0.0004 && (t.st === 'tripped' || t.gen === 'house')) { t.st = 'stopped'; t.gen = 'open'; t.pe = 0; }
     if (Math.sqrt(t.E) > 1.1 && t.st !== 'tripped') tripTG(S, t, 'разгон (автомат безопасности)');
   }
   t.w = Math.sqrt(Math.max(t.E, 0));
@@ -476,9 +476,7 @@ function tgStep(S, t, dt, press, houseLoad) {
 
 function tripTG(S, t, cause) {
   if (t.st === 'stopped' || t.st === 'tripped') return;
-  const wasGrid = t.gen === 'grid';
-  t.st = 'tripped'; t.cause = cause;
-  if (wasGrid) { t.gen = 'open'; }
+  t.st = 'tripped'; t.cause = cause; t.gen = 'open';   /* генератор отключается и от сети, и от насосов */
   log(S, t.name + ' ОТКЛЮЧЁН: ' + cause, 'warn');
 }
 
@@ -501,7 +499,7 @@ function protect(S) {
   chk('pressure', S.P > 8.4, 'давление в барабанах-сепараторах > 8,4 МПа');
   chk('level', S.L < 25 || S.L > 82, 'аварийный уровень в барабанах-сепараторах');
   chk('flow', S.F < 0.35 && Pn > 0.05, 'снижение расхода теплоносителя через реактор');
-  const anyOn = S.tg.some(t => t.st === 'online' || t.st === 'run');
+  const anyOn = S.tg.some(t => t.st === 'run' || (t.st === 'online' && t.gen !== 'house'));   /* на выбеге пар закрыт: турбина его не берёт */
   chk('tg', !anyOn && Pn > 0.20, 'остановка обоих турбогенераторов');
   chk('temp', a.tfMax > 1900, 'перегрев топлива');
   if (S.over) return;
@@ -541,19 +539,36 @@ function skipSlow(S, ds) {
 }
 const FFWIN = 0.6;   /* окно точного расчёта при перемотке, с */
 
-/* Перематывать можно только спокойную станцию. Пока что-то движется (стержни, насосы, разворот турбины, уставка АР, мощность,
-   давление, уровень), считаем точно: иначе эти процессы на ×1000 шли бы в десятки раз медленнее ксенона. */
-function ffMark(S) { return { t: S.t, n: Math.log(Math.max(S.agg.Pn, 1e-14)), P: S.P, L: S.L, F: S.F, pe: S.pe, T: S.agg.tfAvg }; }
-function ffSteady(S, m) {
-  const dt = S.t - m.t, rate = (Math.log(Math.max(S.agg.Pn, 1e-14)) - m.n) / dt;
-  if (Math.abs(rate) > 0.003 && !(rate < 0 && S.agg.Pn < 0.005)) return false;
-  if (Math.abs(S.P - m.P) > 0.005 * dt || Math.abs(S.L - m.L) > 0.05 * dt || Math.abs(S.F - m.F) > 0.002 * dt || Math.abs(S.pe - m.pe) > 0.5 * dt || Math.abs(S.agg.tfAvg - m.T) > 1.5 * dt) return false;
-  if (S.ar.on && Math.abs(S.ar.sp - S.ar.cur) > 1e-4) return false;
-  if (S.eccs.on && S.eccs.tank > 0) return false;
-  for (const t of S.tg) if (t.st === 'run' || t.gen === 'house') return false;
-  for (const r of S.rods) if ((r.type !== 'AR' && r.type !== 'LAR' || r.manual || S.az5) && Math.abs(r.pos - (S.az5 && r.type !== 'USP' ? 1 : r.target)) > 1e-3) return false;
+/* Перематывать можно только спокойную станцию. Пока что-то быстро движется (стержни, насосы, разворот турбины, уставка АР, мощность,
+   давление, уровень), считаем точно: иначе эти процессы на ×1000 шли бы в десятки раз медленнее ксенона.
+   Медленный дрейф уровня, давления и угасание остановленного реактора продолжаем на время скачка с измеренной скоростью,
+   а сам скачок делаем коротким, чтобы обратные связи успевали сработать. */
+function ffMark(S) { return { t: S.t, n: Math.log(Math.max(S.agg.Pn, 1e-14)), P: S.P, L: S.L, F: S.F, pe: S.pe, cp: S.cp, sub: S.sub, T: S.agg.tfAvg }; }
+/* на сколько секунд можно прыгнуть (0 — нельзя, считаем точно) */
+function ffHop(S, m) {
+  const dt = S.t - m.t, a = S.agg, rate = (Math.log(Math.max(a.Pn, 1e-14)) - m.n) / dt, rP = (S.P - m.P) / dt, rL = (S.L - m.L) / dt;
+  const held = S.ar.on && !S.ar.sat && S.rods.some(r => r.type === 'AR' && !r.manual);   /* мощность держит регулятор */
+  const dying = rate < 0 && a.Pn < 0.005;
+  if (!dying && Math.abs(rate) > (held ? 0.003 : a.Pn > 1e-4 ? 3e-5 : 0.001)) return 0;
+  if (Math.abs(rP) > 0.005 || Math.abs(rL) > 0.1 || Math.abs(S.F - m.F) > 0.002 * dt || Math.abs(S.pe - m.pe) > 0.5 * dt || Math.abs(a.tfAvg - m.T) > 1.5 * dt || Math.abs(S.cp - m.cp) > 0.005 * dt || Math.abs(S.sub - m.sub) > 0.1 * dt) return 0;
+  if (held && Math.abs(S.ar.sp - S.ar.cur) > 1e-4) return 0;
+  if (S.eccs.on && S.eccs.tank > 0) return 0;
+  for (const t of S.tg) if (t.st === 'run' || t.gen === 'house') return 0;
+  for (const r of S.rods) if ((r.type !== 'AR' && r.type !== 'LAR' || r.manual || S.az5) && Math.abs(r.pos - (S.az5 && r.type !== 'USP' ? 1 : r.target)) > 1e-3) return 0;
+  let h = Infinity;
+  if (Math.abs(rP) > 1e-5) h = Math.min(h, S.P > 7.3 ? 5 : 15, 0.05 / Math.abs(rP));
+  if (Math.abs(rL) > 1e-4) h = Math.min(h, 15, 1 / Math.abs(rL));
+  if (dying) h = Math.min(h, 0.3 / -rate);
+  S.ff = { rate: dying ? rate : 0, rP, rL };
   S.period = Math.abs(rate) < 1e-4 ? Infinity : 1 / rate; S.ph.length = 0;   /* окно измерения периода после скачка начинаем заново */
-  return true;
+  return h;
+}
+function ffJump(S, ds) {
+  const f = S.ff;
+  skipSlow(S, ds);
+  S.P = clamp(S.P + f.rP * ds, 0.1, 14); S.L = clamp(S.L + f.rL * ds, 0, 100);
+  if (f.rate) { const k = Math.exp(f.rate * ds); for (let q = 0; q < NT; q++) { S.nz[q] *= k; S.cz[q] *= k; S.corrz[q] *= k; } }
+  S.elapsed += ds;
 }
 
 function advance(S, simDt, budgetMs, big) {
@@ -563,8 +578,9 @@ function advance(S, simDt, budgetMs, big) {
   while (big && simDt - done > 2 * FFWIN) {
     const m = ffMark(S), d = advanceExact(S, FFWIN, budgetMs, true); done += d;
     if (S.over || d < FFWIN - 1e-9) return done;
-    if (ffSteady(S, m)) { const ds = simDt - done; skipSlow(S, ds); S.elapsed += ds; syncMaps(S); return simDt; }
-    if (budgetMs && now() - t0 > budgetMs) return done;
+    const h = Math.min(ffHop(S, m), simDt - done);
+    if (h > 0) { ffJump(S, h); done += h; if (simDt - done < 1e-9) { syncMaps(S); return simDt; } }
+    if (budgetMs && now() - t0 > budgetMs) { syncMaps(S); return done; }
   }
   return done + advanceExact(S, simDt - done, budgetMs, big);
 }
@@ -700,7 +716,8 @@ function column(S, i) {
 /* перегрузка: свежая ТВС в канале */
 function refuel(S, i, enr) {
   S.enr[i] = enr; S.dead[i] = 0;
-  for (let z = 0; z < NZ; z++) { const idx = z * NN + i; S.burnz[idx] = 0; S.xez[idx] = 0; S.ioz[idx] = 0; }
+  for (let z = 0; z < NZ; z++) { const idx = z * NN + i; S.burnz[idx] = 0; S.xez[idx] = 0; S.ioz[idx] = 0; S.Ep[idx] = 0; }
+  syncMaps(S);
 }
 
 function create(name) {
@@ -803,7 +820,7 @@ const API = {
   cmd: {
     startTG(S, i) { const t = S.tg[i]; if (t.st === 'stopped') { t.st = 'run'; t.wsp = Math.sqrt(Math.max(t.E, 0)); t.syncT = 0; t.gen = 'open'; t.cause = '';
       log(S, t.name + ': пуск, разворот ротора', 'info'); } },
-    stopTG(S, i) { const t = S.tg[i]; if (t.st === 'online' || t.st === 'run') { t.st = 'tripped'; t.cause = 'оператор'; if (t.gen === 'grid') t.gen = 'open'; log(S, t.name + ' остановлен оператором', 'info'); } },
+    stopTG(S, i) { const t = S.tg[i]; if (t.st === 'online' || t.st === 'run') { t.st = 'tripped'; t.cause = 'оператор'; t.gen = 'open'; log(S, t.name + ' остановлен оператором', 'info'); } },
     resetTG(S, i) { const t = S.tg[i]; if (t.st === 'tripped') { t.st = 'stopped'; } },
     houseTG(S, i) { const t = S.tg[i]; if (t.st === 'online' && t.gen === 'grid') { t.gen = 'house'; t.E = 1; t.mode = 'load';
       log(S, t.name + ': отключён от сети, питание ГЦН от выбега генератора (клапаны закрываются)', 'warn'); }

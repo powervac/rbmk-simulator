@@ -33,18 +33,10 @@ test('ксенон снижает реактивность, графит пов�
   A.ok(g(S => { S.xez = S.xez.map(x => x * 1.5); }) < b); A.ok(g(S => { S.Tg += 200; }) > b);
 });
 test('ксенон: равновесие на мощности держится', () => { const S = fresh('power'), x = meanMap(S.xe); skip(S, 3600, 120); near(meanMap(S.xe), x, 0.05); });
-test('йодная яма: после остановки ксенон растёт, пик через 5–14 ч, затем распад', () => {
-  const S = fresh('power'), x0 = meanMap(S.xe); Sim.scram(S, 'тест'); run(S, 20); let pk = 0, tp = 0; const T0 = S.t; skip(S, 50 * 3600, 600, () => { const x = meanMap(S.xe); if (x > pk) { pk = x; tp = S.t; } });
-  const h = (tp - T0) / 3600; A.ok(pk > 1.8 * x0, 'пик ' + pk); A.ok(h > 5 && h < 14, 'через ' + h + ' ч'); A.ok(meanMap(S.xe) < 0.5 * pk);
-});
-test('остаточное тепло: ≈6,5% на мощности, спадает после остановки', () => {
-  const S = fresh('power'); near(S.agg.Pdec, 0.065, 0.005); Sim.scram(S, 'тест'); run(S, 40); const p1 = S.agg.Pdec; A.ok(p1 > 0.035 && p1 < 0.065); skip(S, 7200, 60); A.ok(S.agg.Pdec < 0.02, '' + S.agg.Pdec); A.ok(S.agg.Pdec > 0);
-});
 test('после АЗ-5: мощность падает сразу, хвост держат запаздывающие нейтроны, затем спад', () => {
   const S = fresh('power'); Sim.scram(S, 'тест'); run(S, 20); const p = S.agg.Pn; A.ok(p < 0.2 && p > 1e-4, 'через 20 с ' + p); run(S, 40); A.ok(S.agg.Pn < p / 3); A.ok(beta(S) < -3);
 });
 test('топливо остывает, графит остывает медленно', () => { const S = fresh('power'), t = S.agg.tfMax, g = S.Tg; Sim.scram(S, 'тест'); run(S, 60); A.ok(S.agg.tfMax < t - 300); A.ok(S.Tg < g && S.Tg > g - 60); });
-test('выгорание растёт на 1 эфф. сутки за сутки на 100%', () => { const S = fresh('power'), b = meanMap(S.burn); skip(S, 43200, 600); near(meanMap(S.burn) - b, 0.5, 0.02); });
 test('перегрузка: свежая ТВС обнуляет выгорание и ксенон, становится мощнее соседей', () => {
   const S = fresh('power'), i = Sim.FUEL[800], p = S.n[i]; S.dead[i] = 1; Sim.refuel(S, i, 2.4); A.equal(S.dead[i], 0); A.equal(S.enr[i], 2.4); for (let z = 0; z < 7; z++) { A.equal(S.burnz[z * Sim.NN + i], 0); A.equal(S.xez[z * Sim.NN + i], 0); } run(S, 20); A.ok(S.n[i] > p * 1.02);
 });

@@ -109,6 +109,8 @@ details summary{cursor:pointer;color:var(--blue)}
 
 #over{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:50;text-align:center}
 #over.show{display:flex}
+#loading{position:fixed;inset:0;background:#0a0e12cc;display:none;align-items:center;justify-content:center;z-index:80;text-align:center;font-size:18px}#loading.show{display:flex}
+@media (max-width:800px),(max-height:700px){body:has(#over.show) #chbanner{display:none}}
 #over .box{background:#1a0b0b;border:2px solid var(--crit);border-radius:10px;padding:28px 40px;max-width:560px}
 #over h1{color:var(--crit);margin:0 0 10px;letter-spacing:.05em}
 #flash{position:fixed;inset:0;background:#fff;opacity:0;pointer-events:none;z-index:49}
@@ -237,7 +239,7 @@ body.chaes #ctl{pointer-events:none;opacity:.55}
       <div><div class="t">Нейтронная мощность, % (лог. шкала)</div><canvas id="c1" width="300" height="120"></canvas></div>
       <div><div class="t">Реактивность, β</div><canvas id="c2" width="300" height="120"></canvas></div>
       <div><div class="t">Давление, МПа / уровень БС, %</div><canvas id="c3" width="300" height="120"></canvas></div>
-      <div><div class="t">Электрическая мощность, МВт / расход, %</div><canvas id="c4" width="300" height="120"></canvas></div>
+      <div><div class="t"><span style="color:#3ddc84">Электрическая мощность, МВт</span> / <span style="color:#4fd8e8">расход, % (×10 по шкале)</span></div><canvas id="c4" width="300" height="120"></canvas></div>
     </div>
   </div>
 
@@ -254,7 +256,7 @@ body.chaes #ctl{pointer-events:none;opacity:.55}
     </div>
     <div class="row"><label data-h="РР — ручные регулирующие стержни (153 штуки: на картограмме это РР, ЛАЗ и БАЗ, в модели они работают одинаково). Двигаются только по команде оператора. Значение — глубина погружения: 0% полностью выведен, 100% полностью введён.">Группа РР</label><input type="range" id="rr" min="0" max="100" value="12"><span class="mono" id="rrv">12%</span></div>
     <div class="row" style="margin-top:-2px"><label></label><button data-rr="-5">выше ▲ −5</button><button data-rr="5">ниже ▼ +5</button><span class="mono" style="color:var(--dim)">факт. <span id="rrf">—</span></span></div>
-    <div class="row"><label data-h="УСП — укороченные стержни-поглотители. Привод сверху, трос поднимает стержень снизу вверх в зону (ввод); под своим весом он опускается обратно (вывод), поэтому по АЗ-5 УСП не вводятся и остаются на месте. Регулируют регулируют распределение мощности по высоте. 100% — полностью введены.">Группа УСП</label><input type="range" id="usp" min="0" max="100" value="35"><span class="mono" id="uspv">35%</span></div>
+    <div class="row"><label data-h="УСП — укороченные стержни-поглотители. Привод сверху, трос поднимает стержень снизу вверх в зону (ввод); под своим весом он опускается обратно (вывод), поэтому по АЗ-5 УСП не вводятся и остаются на месте. Регулируют распределение мощности по высоте. 100% — полностью введены.">Группа УСП</label><input type="range" id="usp" min="0" max="100" value="35"><span class="mono" id="uspv">35%</span></div>
     <hr style="border:0;border-top:1px solid var(--line);margin:8px 0">
     <div class="row"><label data-h="АР — автоматические регуляторы мощности. Держат мощность реактора на заданной уставке. Включаются при мощности выше 2%. Ползунок — уставка в % от номинала.">АР (общая)</label><button id="ar">АР: выкл</button><input type="range" id="arsp" min="1" max="110" value="100"><span class="mono" id="arspv">100%</span></div>
     <div class="row"><label data-h="Глубина погружения стержней АР (0% — выведены, 100% — введены). Рабочий диапазон АР 10–95%. Если число уходит ниже ~20% — реактивности не хватает, выводите УСП/ЛАР; выше ~80% — избыток, вводите РР. На краях диапазона АР упираются и перестают регулировать.">АР: глубина</label><span class="mono" id="arpct" style="min-width:44px">—</span><div class="bar" style="flex:1"><i id="arbar"></i></div><span class="mono" id="arlim" style="color:var(--dim);font-size:11px"></span></div>
@@ -323,9 +325,10 @@ body.chaes #ctl{pointer-events:none;opacity:.55}
   <div id="chtitle"></div><div id="chtext"></div><div id="chlive"></div>
   <button id="chgo" class="danger">Далее</button>
 </div>
-<div id="over"><div class="box"><h1 id="over-t">АВАРИЯ</h1><p id="over-m"></p><button id="over-b" class="danger">Начать заново</button></div></div>
+<div id="loading" class="show"><div>Рассчитываю исходное состояние реактора…<br><small>несколько секунд</small></div></div>
+<div id="over"><div class="box"><h1 id="over-t">АВАРИЯ</h1><p id="over-m"></p><button id="over-log">📋 Скопировать лог</button> <button id="over-b" class="danger">Начать заново</button></div></div>
 
-<script src="sim.js?v=1798050000"></script>
-<script src="ui.js?v=1798050000"></script>
+<script src="sim.js?v=1798060000"></script>
+<script src="ui.js?v=1798060000"></script>
 </body>
 </html>

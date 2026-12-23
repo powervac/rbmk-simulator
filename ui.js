@@ -8,6 +8,7 @@ let S, warp = 1, paused = false, effWarp = 1, layer = 'power', selCell = -1, hov
 let selMode = false, box = null;   /* режим «Выделить»: рамка на карте */
 const typeOn = { RR: true, AR: true, LAR: true, USP: true };   /* какие типы из обведённых брать */
 const picked = new Set();
+let lastTs = 0, carry = 0;
 let frameN = 0, pitPrev = null, logLen = -1, lastUi = 0, lastChart = 0, azCoverT = 0;
 const hist = [];
 const MAXH = 300;
@@ -151,7 +152,7 @@ function syncGroup(reset) {
   for (const id of ['gr-s', 'gr-in', 'gr-out']) $(id).disabled = !n;
   $('gr-s').parentElement.querySelectorAll('button.stp').forEach(b => b.disabled = !n);
   $('gr-auto').parentElement.style.display = rs.some(r => r.manual) ? '' : 'none';
-  if (reset) $('gr-s').value = n ? Math.round(rs.reduce((s, r) => s + r.target, 0) / n * 100) : 0;
+  $('gr-s').value = n ? Math.round(rs.reduce((s, r) => s + r.target, 0) / n * 100) : 0;
   $('gr-info').textContent = !n ? 'Shift — добавить ещё. Щелчок — один стержень.'
     : 'Задано ' + $('gr-s').value + '%, сейчас ' + (rs.reduce((s, r) => s + r.pos, 0) / n * 100).toFixed(0) + '%' + (S.az5 ? '. Сработала АЗ-5' : '');
 }
@@ -160,7 +161,7 @@ function groupSet(v) {
   const rs = pickedRods(); if (!rs.length) return;
   for (const r of rs) { r.target = v / 100; if (RAUTO[r.type]) r.manual = true; }
   $('gr-s').value = v;
-  clearTimeout(grLogT); grLogT = setTimeout(() => Sim.log(S, `Выбранные стержни (${rs.length}): ${rs.map(r => TYPE_NAME[r.type] + r.id).join(', ')} — уставка глубины ${v}%`, 'info'), 700);
+  const s0 = S; clearTimeout(grLogT); grLogT = setTimeout(() => Sim.log(s0, `Выбранные стержни (${rs.length}): ${rs.map(r => TYPE_NAME[r.type] + r.id).join(', ')} — уставка глубины ${v}%`, 'info'), 700);
   syncGroup();
 }
 /* вернуть автоматике стержни, взятые вручную */
@@ -190,7 +191,7 @@ function pickBox() {
 }
 const wrapC = $('mapwrap');   /* рамку можно начинать и с пустого места рядом с реактором */
 wrapC.addEventListener('pointerdown', ev => {
-  if (!selMode || ev.button !== 0 || ev.target.closest('#grpbox')) return; ev.preventDefault(); wrapC.setPointerCapture(ev.pointerId);
+  if (!selMode || viewMode !== 'map' || ev.button !== 0 || ev.target.closest('#grpbox')) return; ev.preventDefault(); wrapC.setPointerCapture(ev.pointerId);
   const [x, y] = mapXY(ev); box = { x0: x, y0: y, x1: x, y1: y, cx: ev.clientX, cy: ev.clientY, moved: false, base: ev.shiftKey ? [...picked] : [] };
   tip.style.display = 'none';
 });
@@ -231,20 +232,20 @@ function renderSel(force) {
       $('sr-out').onclick = () => { set1(0); $('sr-s').value = 0; };
       $('sr-s').value = Math.round(r.target * 100); addSteppers(el);
     }
-    $('sr-p').textContent = (r.pos * 100).toFixed(1) + '%'; $('sr-t').textContent = (r.target * 100).toFixed(0) + '%';
+    $('sr-p').textContent = (r.pos * 100).toFixed(1) + '%'; $('sr-t').textContent = (r.target * 100).toFixed(0) + '%'; $('sr-s').value = Math.round(r.target * 100);
   } else if (kind === 1) {
-    el.dataset.k = 'f';
-    const dead = S.dead[i];
-    el.innerHTML = `<h4>Топливный канал (${i % NG - CC}; ${(i / NG | 0) - CC})${dead ? ' — РАЗРУШЕН' : ''}</h4>
-    <div class="kv"><span>Мощность</span><span class="mono">${(S.n[i] / mean * 100).toFixed(0)}% от среднего (${(S.n[i] * Sim.PNOM / Sim.FUEL.length).toFixed(2)} МВт)</span>
-    <span>T топлива</span><span class="mono">${S.Tf[i].toFixed(0)} °C</span>
-    <span>Паросодержание</span><span class="mono">${(S.vd[i] * 100).toFixed(0)}% · x = ${(S.x[i] * 100).toFixed(1)}%</span>
-    <span>Ксенон-135</span><span class="mono">${S.xe[i].toFixed(2)}</span>
-    <span>Обогащение</span><span class="mono">${S.enr[i].toFixed(1)}%</span>
-    <span>Выгорание</span><span class="mono">${S.burn[i].toFixed(0)} эфф. сут</span></div>
+    const dead = S.dead[i], key = 'f' + i + (dead ? 'x' : '');
+    if (force || el.dataset.k !== key) {   /* строим один раз: иначе кнопки пересоздаются прямо под курсором и щелчок теряется */
+      el.dataset.k = key;
+      el.innerHTML = `<h4>Топливный канал (${i % NG - CC}; ${(i / NG | 0) - CC})${dead ? ' — РАЗРУШЕН' : ''}</h4>
+    <div class="kv">${[['Мощность', 'n'], ['T топлива', 't'], ['Паросодержание', 'v'], ['Ксенон-135', 'x'], ['Обогащение', 'e'], ['Выгорание', 'b']].map(p => `<span>${p[0]}</span><span class="mono" id="sf-${p[1]}"></span>`).join('')}</div>
     <div class="row"><button id="rf20" ${dead ? 'disabled' : ''}>Заменить ТВС (2,0%)</button><button id="rf24" ${dead ? 'disabled' : ''}>Заменить ТВС (2,4%)</button></div>`;
-    const swap = e => { Sim.refuel(S, i, e); Sim.log(S, `Перегрузка: заменена ТВС в канале (${i % NG - CC}; ${(i / NG | 0) - CC}), обогащение ${e}%`, 'info'); };
-    if (!dead) { $('rf20').onclick = () => swap(2.0); $('rf24').onclick = () => swap(2.4); }
+      const swap = e => { Sim.refuel(S, i, e); Sim.log(S, `Перегрузка: заменена ТВС в канале (${i % NG - CC}; ${(i / NG | 0) - CC}), обогащение ${e}%`, 'info'); renderSel(false); };
+      if (!dead) { $('rf20').onclick = () => swap(2.0); $('rf24').onclick = () => swap(2.4); }
+    }
+    $('sf-n').textContent = `${(S.n[i] / mean * 100).toFixed(0)}% от среднего (${(S.n[i] * Sim.PNOM / Sim.FUEL.length).toFixed(2)} МВт)`;
+    $('sf-t').textContent = S.Tf[i].toFixed(0) + ' °C'; $('sf-v').textContent = `${(S.vd[i] * 100).toFixed(0)}% · x = ${(S.x[i] * 100).toFixed(1)}%`;
+    $('sf-x').textContent = S.xe[i].toFixed(2); $('sf-e').textContent = S.enr[i].toFixed(1) + '%'; $('sf-b').textContent = S.burn[i].toFixed(0) + ' эфф. сут';
   } else el.innerHTML = 'Графитовый отражатель.';
 }
 
@@ -360,9 +361,10 @@ function draw3D() {
   g3.fillStyle = '#6d7d8c'; g3.font = '11px sans-serif';
   g3.fillText('верх', 8, 16); g3.fillText('Перетаскивайте для вращения · колесо — масштаб', 8, Hh - 8);
 }
-cv3.addEventListener('mousedown', e => { drag = [e.clientX, e.clientY]; cv3.style.cursor = 'grabbing'; });
-window.addEventListener('mouseup', () => { drag = null; cv3.style.cursor = 'grab'; });
-window.addEventListener('mousemove', e => { if (!drag) return; yaw += (e.clientX - drag[0]) * 0.01; pitch = Math.max(-0.2, Math.min(1.5, pitch + (e.clientY - drag[1]) * 0.01)); drag = [e.clientX, e.clientY]; });
+cv3.style.touchAction = 'none';   /* вращение пальцем вместо прокрутки страницы */
+cv3.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; cv3.style.cursor = 'grabbing'; });
+for (const t of ['pointerup', 'pointercancel']) window.addEventListener(t, () => { drag = null; cv3.style.cursor = 'grab'; });
+window.addEventListener('pointermove', e => { if (!drag) return; yaw += (e.clientX - drag[0]) * 0.01; pitch = Math.max(-0.2, Math.min(1.5, pitch + (e.clientY - drag[1]) * 0.01)); drag = [e.clientX, e.clientY]; });
 cv3.addEventListener('wheel', e => { e.preventDefault(); zoom = Math.max(0.5, Math.min(3, zoom * (e.deltaY < 0 ? 1.1 : 0.9))); }, { passive: false });
 function setView(v) {
   viewMode = v;
@@ -467,6 +469,14 @@ document.addEventListener('click', ev => {
   else if (b.dataset.fp) S.feed.n = Math.max(0, Math.min(4, S.feed.n + +b.dataset.fp));
   else if (b.dataset.cw) S.cw = Math.max(0, Math.min(4, S.cw + +b.dataset.cw));
 });
+/* ползунки всегда показывают то, что задано в модели, кто бы это ни изменил */
+function syncSliders() {
+  const tg = t => { let s = 0, n = 0; for (const r of S.rods) if (r.type === t) { s += r.target; n++; } return Math.round(s / n * 100); };
+  const put = (id, v, lab) => { const e = $(id); v = Math.round(v); if (+e.value !== v) e.value = v; if (lab) $(lab).textContent = e.value + '%'; };
+  put('rr', tg('RR'), 'rrv'); put('usp', tg('USP'), 'uspv');
+  put('bru', S.bru.man * 100); put('feed', (S.feed.auto ? S.feed.cur : S.feed.man) * 100);
+  S.tg.forEach((t, k) => put('tsp' + k, t.sp));
+}
 function setRR(v) { $('rrv').textContent = v + '%'; Sim.setRR(S, v / 100); }
 $('rr').oninput = e => setRR(+e.target.value);
 $('usp').oninput = e => { $('uspv').textContent = e.target.value + '%'; S.rods.forEach(r => { if (r.type === 'USP') r.target = e.target.value / 100; }); };
@@ -513,8 +523,7 @@ $('azreset').onclick = () => {
   if (!S.az5) return; S.az5 = false; S.az5Reason = '';
   S.rods.forEach(r => { r.target = r.pos; });
   S.ar.pos = avgPos('AR'); S.ar.i = 0;
-  $('rr').value = Math.round(avgPos('RR') * 100); $('usp').value = Math.round(avgPos('USP') * 100);
-  if (S.name === 'startup') $('rrv').textContent = $('rr').value + '%'; else setRR(+$('rr').value);
+  syncSliders();
   Sim.log(S, 'Сброс АЗ-5. Стержни остаются на достигнутой глубине.', 'warn');
 };
 function syncWarp() {
@@ -527,13 +536,26 @@ document.querySelectorAll('#layers button').forEach(b => b.onclick = () => {
 });
 /* при запуске все автоматические защиты заблокированы (ручная АЗ-5 работает) */
 const PROT_OFF_DEFAULT = true;
-function start(name, keepChaes) {
-  if (!keepChaes) chaesStop();
-  setSelMode(false);
-  S = Sim.create(name); arTouched = false; hist.length = 0; logLen = -1; selCell = -1; $('over').classList.remove('show');
+const readyScn = {};   /* расчёт исходного состояния занимает секунды: считаем один раз, потом берём копию */
+let loading = false;
+function start(name, then) {
+  if (loading) return;
+  if (readyScn[name]) { begin(name); if (then) then(); return; }
+  loading = true; $('loading').classList.add('show');
+  setTimeout(() => {   /* пауза, чтобы браузер успел показать надпись */
+    try { readyScn[name] = Sim.create(name); begin(name); if (then) then(); }
+    finally { loading = false; $('loading').classList.remove('show'); }
+  }, 60);
+}
+function begin(name) {
+  chaesStop(); carry = 0;
+  if (warp < 1) { warp = 1; syncWarp(); }
+  if (S) setSelMode(false);
+  $('scn').value = name;
+  S = structuredClone(readyScn[name]); arTouched = false; hist.length = 0; logLen = -1; selCell = -1; $('over').classList.remove('show');
   buildStatic(); recReset(name);
   $('rrv').textContent = $('rr').value + '%'; $('uspv').textContent = $('usp').value + '%'; $('arspv').textContent = $('arsp').value + '%';
-  S.tg.forEach((t, k) => { $('tsp' + k).value = Math.round(t.sp); });
+  syncSliders();
   for (const k of Object.keys(S.prot)) { const c = document.querySelector(`[data-pr="${k}"]`); if (c) c.checked = PROT_OFF_DEFAULT; S.prot[k].blocked = PROT_OFF_DEFAULT; }
   $('prall').checked = PROT_OFF_DEFAULT; pitPrev = null;
   $('selbox').classList.add('hid'); renderSel(true);
@@ -543,7 +565,8 @@ function start(name, keepChaes) {
 
 /* ---------- режим «Авария на ЧАЭС»: пошаговый разбор, пользователь сам жмёт кнопки ---------- */
 let chaes = null;
-function chaesStop() { chaes = null; document.body.classList.remove('chaes'); }
+function chaesLock(on) { document.body.classList.toggle('chaes', on); $('ctl').inert = on; $('sel').inert = on; }   /* inert закрывает и мышь, и клавиатуру */
+function chaesStop() { chaes = null; chaesLock(false); if (warp < 1) { warp = 1; syncWarp(); } }
 const CH_STEPS = [
   { t: 'Исходное состояние: ночь 26 апреля 1986', x: 'Блок №4 ЧАЭС. После ошибки при снижении мощности (в 00:28 она упала до ~30 МВт) реактор «отравился» ксеноном, и мощность поднимали вручную, вытаскивая стержни. К 01:00 вышли на ~200 МВт. Запас ОЗР около 8 стержней (по расчёту после аварии), а по правилам нужно не меньше 15 — смотрите красную плитку «ОЗР». В 01:03 и 01:07 включили два резервных насоса, и все 8 главных насосов (ГЦН) работали с расходом выше допустимого. Часть защит была отключена: останов по турбине, защиты барабанов-сепараторов. Автоматические стержни АР к тому времени подняли до верхнего упора — в игре мы просто держим АР выключенными. Это упрощение.', b: 'Дальше: начать испытание' },
   { t: 'Шаг 1. Начинаем испытание «выбег турбины»', x: 'Цель испытания: проверить, сможет ли турбина, останавливаясь по инерции, ещё какое-то время питать часть насосов. В 01:23:04 перекрыли пар на турбину ТГ-8. Четыре насоса из восьми питаются от этого генератора, остальные четыре — от обычной сети. Мощность пока не меняется, смотрите лампу «ТГ-8».', b: 'Закрыть пар на ТГ-8', act: () => Sim.cmd.stopTG(S, 1), log: 'Закрыты стопорные клапаны ТГ-8: началось испытание «выбег» (в реальности 01:23:04).' },
@@ -555,13 +578,13 @@ const CH_STEPS = [
   { t: 'Шаг 7. Нажать АЗ-5', x: 'В реальности АЗ-5 нажали в 01:23:40, через 36 секунд после начала испытания. Почему именно тогда — в источниках неизвестно (то ли штатное окончание испытания, то ли реакция на рост мощности). В 01:23:43 мощность уже превысила 530 МВт и продолжала расти. Мы нажимаем, когда мощность дошла до ~10%. АЗ-5 — это штатное действие: все стержни (кроме УСП) должны пойти вниз и погасить реакцию. Но у этих стержней на нижнем конце графитовые вытеснители: войдя в зону, они на секунды вытесняют воду и ДОБАВЛЯЮТ реактивность. Дальше время идёт в 10 раз медленнее.', b: '🔴 Нажать АЗ-5', act: () => { Sim.scram(S, 'оператор (АЗ-5)'); warp = 0.1; syncWarp(); }, log: 'АЗ-5 нажата (в реальности 01:23:40).' },
   { t: 'Что происходит: стержни идут вниз…', x: '', b: '', live: true }
 ];
-function chaesStart() {
-  $('scn').value = 'chernobyl'; start('chernobyl', true);
+function chaesStart() { start('chernobyl', chaesBegin); }
+function chaesBegin() {
   for (const k of Object.keys(S.prot)) { const on = ['tg', 'level', 'pressure'].includes(k); S.prot[k].blocked = on; const c = document.querySelector(`[data-pr="${k}"]`); if (c) c.checked = on; }
   $('prall').checked = false;
   setSelMode(false);
   chaes = { step: 0, peak: 0, boom: false, done: false };
-  warp = 1; paused = false; syncWarp(); document.body.classList.add('chaes');
+  warp = 1; paused = false; syncWarp(); chaesLock(true);
   Sim.log(S, 'Режим «Авария на ЧАЭС»: ночь 26.04.1986. Нажимайте кнопки в нижней панели по шагам.', 'warn');
   chaesRender();
 }
@@ -577,19 +600,21 @@ function chaesLiveLine() {
 function chaesTick() {
   const c = chaes; if (!c) return;
   const st = CH_STEPS[c.step];
-  if (c.step >= 6 && warp > 30) { warp = 30; syncWarp(); }
+  if (S.az5 && c.step < 8) { c.step = 8; c.auto = true; warp = Math.min(warp, 1); paused = false; syncWarp(); chaesRender(); Sim.log(S, 'Защита сработала раньше шага 7: ' + S.az5Reason, 'warn'); return; }
+  if (warp > 30) { warp = 30; syncWarp(); }
   $('chlive').textContent = chaesLiveLine();
   S.agg.Pn > c.peak && (c.peak = S.agg.Pn);
   if (st.wait && st.wait(S)) { if (st.rec) Sim.log(S, st.rec, 'warn'); c.step = 7; warp = 1; paused = true; syncWarp(); chaesRender(); $('chtext').textContent = 'Мощность дошла до ' + (S.agg.Pn * 100).toFixed(0) + '% и продолжает расти. ' + CH_STEPS[7].x + ' Симуляция на паузе: прочитайте и нажмите кнопку.'; return; }
   if (st.live) {
-    const d = S.t - (S.az5T || S.t), Pn = S.agg.Pn;
+    const d = S.t - S.az5T, Pn = S.agg.Pn;
     let t;
     if (S.over) t = 'Взрыв. Разгон на мгновенных нейтронах: вода мгновенно вскипела, топливо разрушилось, давление сорвало плиту реактора. Так был разрушен 4-й блок ЧАЭС: реально было два взрыва с разницей в 2–3 секунды.';
     else if (Pn > 10) t = 'Разгон на мгновенных нейтронах! Реактор уже не управляется, мощность растёт за доли секунды, топливо перегревается.';
     else if (Pn > 1) t = 'Мощность выше номинала и лавинообразно растёт. Вытеснители вошли в нижнюю часть зоны, вытеснили воду и добавили реактивность. Стержни-поглотители ещё слишком высоко, чтобы её погасить.';
+    else if (d > 20 && Pn < 0.05) t = 'Реактор заглушён, взрыва не произошло: в момент АЗ-5 мощность и паросодержание были слишком малы. Нажмите «Выйти» или запустите режим ещё раз.';
     else if (d > 2) t = 'Вытеснители входят в нижнюю половину зоны: графит вместо воды. Реактивность растёт, хотя стержни должны её гасить…';
     else t = 'АЗ-5 нажата. Стержни идут вниз, на это им нужно около 18 секунд. В нижней части зоны их нет — там только вода.';
-    $('chtext').textContent = t;
+    $('chtext').textContent = (c.auto ? 'АЗ-5 сработала автоматически: ' + S.az5Reason + '. ' : '') + t;
     if (S.over && !c.boom) { c.boom = true; warp = 1; syncWarp(); Sim.log(S, 'Взрыв реактора.', 'crit'); }
   }
 }
@@ -602,7 +627,8 @@ $('chgo').onclick = () => {
   c.ready = false; c.step++; chaesRender();
 };
 $('chaes').onclick = chaesStart;
-$('chstop').onclick = () => { const k = chaes; chaesStop(); paused = false; syncWarp(); Sim.log(S, 'Выход из пошагового режима: реактор продолжает работать как есть.', 'info'); };
+$('over-log').onclick = () => $('cplog').onclick();
+$('chstop').onclick = () => { chaesStop(); paused = false; syncWarp(); Sim.log(S, 'Выход из пошагового режима: реактор продолжает работать как есть.', 'info'); };
 $('scn').onchange = () => start($('scn').value);
 $('restart').onclick = () => start($('scn').value);
 $('over-b').onclick = () => start($('scn').value);
@@ -634,7 +660,7 @@ function drawCharts() {
   chart('c1', [{ f: h => Math.log10(Math.max(h.pn, 1e-9)), lo: -9, hi: 2.3, col: '#4aa3ff' }], { fmt: v => '1e' + v.toFixed(0) });
   chart('c2', [{ f: h => h.rho, col: '#ff7b7b' }], { fmt: v => v.toFixed(2) });
   chart('c3', [{ f: h => h.p, col: '#ffb347' }, { f: h => h.l / 10, col: '#4fd8e8' }], { fmt: v => v.toFixed(1) });
-  chart('c4', [{ f: h => h.pe, col: '#3ddc84' }], { fmt: v => v.toFixed(0) });
+  chart('c4', [{ f: h => h.pe, lo: 0, hi: 1500, col: '#3ddc84' }, { f: h => h.f, lo: 0, hi: 150, col: '#4fd8e8' }], { fmt: v => v.toFixed(0) });
 }
 
 /* ---------- обновление интерфейса ---------- */
@@ -682,7 +708,7 @@ function updateUi() {
     ['АЗ-5', S.az5 ? 'crit' : ''], ['ПРОМПТ', rb > 0.9 ? 'crit' : ''], ['ОЗР < 15', d.orm < 8 ? 'crit' : d.orm < 15 ? 'warn' : ''],
     ['МОЩНОСТЬ >105%', pn > 118 ? 'crit' : pn > 105 ? 'warn' : ''], ['ДАВЛЕНИЕ', S.P > 8.2 ? 'crit' : S.P > 7.6 || S.P < 5.5 ? 'warn' : ''],
     ['УРОВЕНЬ БС', S.L < 25 || S.L > 80 ? 'crit' : S.L < 35 || S.L > 70 ? 'warn' : ''], ['РАСХОД ГЦН', S.F < 0.4 && a.Pn > 0.05 ? 'crit' : S.F < 0.7 && a.Pn > 0.05 ? 'warn' : ''],
-    ['КАВИТАЦИЯ ГЦН', S.sub < 8 && S.pumps.filter(p => p.on).length > 6 ? 'warn' : ''], ['ВАКУУМ', S.cp > 30 ? 'crit' : S.cp > 12 ? 'warn' : ''],
+    ['КАВИТАЦИЯ ГЦН', S.cav < 0.98 ? 'warn' : ''], ['ВАКУУМ', S.cp > 30 ? 'crit' : S.cp > 12 ? 'warn' : ''],
     ['ТГ-7', S.tg[0].st === 'tripped' ? 'crit' : S.tg[0].st === 'online' ? 'ok' : ''], ['ТГ-8', S.tg[1].st === 'tripped' ? 'crit' : S.tg[1].st === 'online' ? 'ok' : ''],
     ['СЕТЬ', S.gridOK ? '' : 'crit'], ['T ТОПЛИВА', a.tfMax > 1500 ? 'crit' : a.tfMax > 1000 ? 'warn' : ''], ['АР НА УПОРЕ', S.ar.on && S.ar.sat ? 'warn' : ''],
     ['РАЗРУШ. КАНАЛОВ ' + S.deadCount, S.deadCount ? 'crit' : '']
@@ -734,6 +760,7 @@ function updateUi() {
     $('tspv' + k).textContent = t.sp.toFixed(0) + ' МВт'; $('tsp' + k).disabled = t.mode !== 'load';
     $('tcause' + k).textContent = t.st === 'tripped' ? 'причина: ' + t.cause : '';
   });
+  syncSliders();
   for (const key of Object.keys(S.prot)) $('pd-' + key).classList.toggle('on', S.prot[key].lamp);
 
   // журнал
@@ -750,35 +777,38 @@ function checkOver() {
   const f = $('flash'); f.style.transition = 'none'; f.style.opacity = '1'; setTimeout(() => { f.style.transition = 'opacity 1.6s'; f.style.opacity = '0'; }, 40);
   if (S.over === 'pressure') { $('over-t').textContent = 'РАЗРУШЕНИЕ КОНТУРА'; $('over-m').textContent = 'Давление в контуре превысило прочность: разрыв КМПЦ.'; }
   else { $('over-t').textContent = 'РЕАКТОР РАЗРУШЕН'; $('over-m').textContent = 'Разгон на мгновенных нейтронах: перегрев и разрушение топливных каналов, паровой взрыв. Время работы: ' + clock(S.t) + '. Причина АЗ-5: ' + (S.az5Reason || 'не срабатывала') + '.'; }
-  if (chaes) { $('over-t').textContent = 'ВЗРЫВ ЧЕТВЁРТОГО БЛОКА ЧАЭС'; $('over-m').innerHTML = 'Цепочка причин:<br>1. ОЗР в разы ниже нормы 15 (в реальности около 6–8, в модели ≈ 4): почти все стержни были выведены.<br>2. Выбег насосов → меньше воды → больше пара → рост мощности (положительный пустотный эффект).<br>3. АЗ-5: графитовые вытеснители на концах стержней вошли в зону и добавили реактивность.<br>4. Разгон на мгновенных нейтронах и взрыв.<br><small>В реальности стержни остановились примерно на полпути: опорная плита сорвалась и заклинила их. Причины аварии до сих пор обсуждаются: отчёт INSAG-7 выделяет конструкцию (положительный эффект АЗ-5), Дятлов с этим спорит. В модели положительный эффект АЗ-5 никак не усилен: он получается из геометрии (поглотитель сверху, вытеснитель снизу, активная зона по высоте разбита на 7 слоёв). Величина эффекта (около +1,2β) подобрана по порядку величины и не является точным данным.</small>'; }
+  if (chaes) { chaes.step = 8; chaesRender(); chaesTick();   /* после взрыва основной цикл её уже не вызывает */
+    $('over-t').textContent = 'ВЗРЫВ ЧЕТВЁРТОГО БЛОКА ЧАЭС'; $('over-m').innerHTML = 'Цепочка причин:<br>1. ОЗР в разы ниже нормы 15 (в реальности около 6–8, в модели ≈ 4): почти все стержни были выведены.<br>2. Выбег насосов → меньше воды → больше пара → рост мощности (положительный пустотный эффект).<br>3. АЗ-5: графитовые вытеснители на концах стержней вошли в зону и добавили реактивность.<br>4. Разгон на мгновенных нейтронах и взрыв.<br><small>В реальности стержни остановились примерно на полпути: опорная плита сорвалась и заклинила их. Причины аварии до сих пор обсуждаются: отчёт INSAG-7 выделяет конструкцию (положительный эффект АЗ-5), Дятлов с этим спорит. В модели положительный эффект АЗ-5 никак не усилен: он получается из геометрии (поглотитель сверху, вытеснитель снизу, активная зона по высоте разбита на 7 слоёв). Величина эффекта (около +1,2β) подобрана по порядку величины и не является точным данным.</small>'; }
   $('over').classList.add('show');
 }
 
-let lastTs = 0;
 function frame(ts) {
+  requestAnimationFrame(frame);
+  if (!S) return;
   const dt = Math.min(0.1, (ts - lastTs) / 1000 || 0.016); lastTs = ts;
   if (!paused && !S.over) {
     if (S.warpReq) { const why = S.warpReq; S.warpReq = false; if (warp > 1) { warp = 1; syncWarp(); if (S.t - (S._wt || -99) > 5) { S._wt = S.t; toast(why === 'sat' ? 'АР упёрлись в край диапазона — скорость ×1. Выводите УСП/ЛАР (или вводите РР), пока АР на упоре, ускорять нельзя.' : 'АР у края диапазона — скорость сброшена на ×1. Выводите УСП/ЛАР (или вводите РР).', 'warn'); } } }
     chaesTick();
-    const want = dt * warp;
-    const done = Sim.advance(S, want, warp >= 100 ? 13 : 11, warp >= 30);
+    /* модель шагает по 0,01–0,04 с: лишнее или недостающее время переносим на следующий кадр, иначе ×1 шёл бы быстрее часов */
+    carry += dt * warp;
+    let done = 0;
+    if (carry > 1e-9) { done = Sim.advance(S, carry, warp >= 100 ? 13 : 11, warp >= 30); carry = Math.min(carry - done, 0); }
     effWarp = effWarp * 0.9 + 0.1 * (done / dt);
     recSample();
   }
   if (ts - lastUi > 100) { lastUi = ts; updateUi(); syncGroup(); }
   if (ts - lastChart > 250 && !paused && !S.over) {
     lastChart = ts;
-    hist.push({ t: S.t, pn: S.agg.Pn * 100, rho: S.rhoEff / Sim.BETA, p: S.P, l: S.L, pe: S.pe });
+    hist.push({ t: S.t, pn: S.agg.Pn * 100, rho: S.rhoEff / Sim.BETA, p: S.P, l: S.L, pe: S.pe, f: S.F * 100 });
     if (hist.length > MAXH) hist.shift();
     drawCharts();
   }
   if (!(warp >= 100 && !paused) || (frameN++ % 3) === 0) { if (viewMode === 'map') drawMap(); else draw3D(); }
   checkOver();
-  requestAnimationFrame(frame);
 }
 window.addEventListener('resize', sizeMap);
 new ResizeObserver(() => requestAnimationFrame(sizeMap)).observe($('mapwrap'));
 window.__rbmk = { get S() { return S; }, Sim };
-addSteppers(); decorate(); setView('map'); drawLegend(); start('power'); syncWarp();
+addSteppers(); decorate(); setView('map'); drawLegend(); syncWarp(); start('power');
 requestAnimationFrame(frame);
 })();
