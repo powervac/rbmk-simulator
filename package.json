@@ -1,0 +1,9 @@
+{
+  "name": "rbmk-simulator",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "test:model": "node --test tests/model-*.test.js",
+    "test:ui": "node --test tests/ui.test.js"
+  }
+}

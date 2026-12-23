@@ -407,7 +407,7 @@ function step(S, dt) {
   S.consum = cons;
   // конденсатор
   const Lc = fsum + S.bru.v, cap = S.cw * 0.40;
-  if (Lc > cap) S.cp += (Lc - cap) * 8 * dt; else S.cp += (4 - S.cp) * dt / 12;
+  if (Lc > cap) S.cp += (Lc - cap) * 8 * dt; else if (S.cw > 0) S.cp += (4 - S.cp) * dt / 12;   /* без охлаждающей воды вакуум сам не восстановится */
   S.cp = clamp(S.cp, 3.5, 100);
   // питательная вода
   const fcap = S.gridOK ? S.feed.n * 0.55 : 0;
@@ -496,7 +496,7 @@ function protect(S) {
     const p = pr[key]; p.lamp = cond;
     if (cond && !p.blocked && !S.az5) scram(S, why);
   };
-  chk('period', isFinite(S.period) && S.period > 0 && S.period < 10 && Pn > 0.02, 'период разгона < 10 с');
+  chk('period', isFinite(S.period) && S.period > 0 && S.period < 10 && Pn > 1e-5, 'период разгона < 10 с');
   chk('power', Pn > 1.18, 'мощность реактора > 118%');
   chk('pressure', S.P > 8.4, 'давление в барабанах-сепараторах > 8,4 МПа');
   chk('level', S.L < 25 || S.L > 82, 'аварийный уровень в барабанах-сепараторах');
@@ -534,19 +534,39 @@ function skipSlow(S, ds) {
       buz[idx] += ni * ds / 86400;
     }
   }
+  S.Tg += (Math.max(tsat(S.P) + 380 * Math.min(1.2, S.agg.Pn + S.agg.Pdec), 100) - S.Tg) * (1 - Math.exp(-ds / 900));
+  for (const t of S.tg) if (t.st === 'tripped') t.E *= Math.exp(-0.003 * ds);
+  if (!S.gridOK) S.blackoutT += ds;
   S.t += ds;
 }
 const FFWIN = 0.6;   /* окно точного расчёта при перемотке, с */
 
+/* Перематывать можно только спокойную станцию. Пока что-то движется (стержни, насосы, разворот турбины, уставка АР, мощность,
+   давление, уровень), считаем точно: иначе эти процессы на ×1000 шли бы в десятки раз медленнее ксенона. */
+function ffMark(S) { return { t: S.t, n: Math.log(Math.max(S.agg.Pn, 1e-14)), P: S.P, L: S.L, F: S.F, pe: S.pe, T: S.agg.tfAvg }; }
+function ffSteady(S, m) {
+  const dt = S.t - m.t, rate = (Math.log(Math.max(S.agg.Pn, 1e-14)) - m.n) / dt;
+  if (Math.abs(rate) > 0.003 && !(rate < 0 && S.agg.Pn < 0.005)) return false;
+  if (Math.abs(S.P - m.P) > 0.005 * dt || Math.abs(S.L - m.L) > 0.05 * dt || Math.abs(S.F - m.F) > 0.002 * dt || Math.abs(S.pe - m.pe) > 0.5 * dt || Math.abs(S.agg.tfAvg - m.T) > 1.5 * dt) return false;
+  if (S.ar.on && Math.abs(S.ar.sp - S.ar.cur) > 1e-4) return false;
+  if (S.eccs.on && S.eccs.tank > 0) return false;
+  for (const t of S.tg) if (t.st === 'run' || t.gen === 'house') return false;
+  for (const r of S.rods) if ((r.type !== 'AR' && r.type !== 'LAR' || r.manual || S.az5) && Math.abs(r.pos - (S.az5 && r.type !== 'USP' ? 1 : r.target)) > 1e-3) return false;
+  S.period = Math.abs(rate) < 1e-4 ? Infinity : 1 / rate; S.ph.length = 0;   /* окно измерения периода после скачка начинаем заново */
+  return true;
+}
+
 function advance(S, simDt, budgetMs, big) {
   if (S.over) return 0;
-  if (big && simDt > 2 * FFWIN) {
-    const skip = simDt - FFWIN;
-    const d = advanceExact(S, FFWIN, budgetMs, true);
-    if (!S.over && d >= FFWIN - 1e-9) { skipSlow(S, skip); S.elapsed += skip; syncMaps(S); return d + skip; }
-    return d;
+  const now = () => typeof performance !== 'undefined' ? performance.now() : 0, t0 = now();
+  let done = 0;
+  while (big && simDt - done > 2 * FFWIN) {
+    const m = ffMark(S), d = advanceExact(S, FFWIN, budgetMs, true); done += d;
+    if (S.over || d < FFWIN - 1e-9) return done;
+    if (ffSteady(S, m)) { const ds = simDt - done; skipSlow(S, ds); S.elapsed += ds; syncMaps(S); return simDt; }
+    if (budgetMs && now() - t0 > budgetMs) return done;
   }
-  return advanceExact(S, simDt, budgetMs, big);
+  return done + advanceExact(S, simDt - done, budgetMs, big);
 }
 
 function advanceExact(S, simDt, budgetMs, big) {
@@ -730,7 +750,7 @@ function create(name) {
     settle(S, 120);
     S.ar.on = false; S.dead.fill(0); S.deadCount = 0; S.over = null;
     trimXenon(S, 0.0625, 8);   /* убрать остаточную неравновесность: реактор в момент отпускания АР критичен */
-    S.period = Infinity; S.ph.length = 0;
+    S.period = Infinity; S.ph.length = 0; S.t = 0; S.elapsed = 0;
     log(S, 'Сценарий: ночь 26.04.1986. Мощность ~200 МВт(т), глубокий ксенон, мал ОЗР. Программа испытаний — выбег ТГ-8.', 'info');
     syncMaps(S);
     return S;

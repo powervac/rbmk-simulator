@@ -258,7 +258,7 @@ function buildStatic() {
     <div class="row"><label data-h="Давление — клапаны сами держат давление в контуре и берут весь пар. Нагрузка — клапаны держат заданные МВт, излишек сбрасывается через БРУ-К.">Режим</label><button data-tg="mode" data-k="${k}" id="tmode${k}">давление</button><input type="range" id="tsp${k}" min="0" max="550" value="100" style="flex:1"><span class="mono" id="tspv${k}">100 МВт</span></div>
     <div id="tcause${k}" style="color:var(--warn);font-size:11px;min-height:14px"></div></div>`).join('');
   const names = { period: 'Период разгона < 10 с', power: 'Мощность > 118%', pressure: 'Давление в БС > 8,4 МПа', level: 'Уровень БС (<25 / >82%)', flow: 'Расход через реактор < 35%', tg: 'Остановка обоих ТГ (при >20%)', temp: 'Температура топлива > 1900 °C' };
-  const hh = { period: 'Мощность растёт слишком быстро (при мощности выше 2%).', power: 'Превышение номинала более чем на 18%.', pressure: 'Давление пара в барабанах-сепараторах слишком велико.', level: 'Уровень воды в барабанах-сепараторах вне допустимого диапазона.', flow: 'Теплоноситель почти не течёт через реактор, который работает на мощности.', tg: 'Нет ни одной работающей турбины при мощности выше 20%: некуда девать пар. Именно эту защиту блокировали в программе испытаний 1986 года.', temp: 'Топливо перегрето.' };
+  const hh = { period: 'Мощность растёт слишком быстро (контролируется и при пуске, начиная с 0,001% мощности).', power: 'Превышение номинала более чем на 18%.', pressure: 'Давление пара в барабанах-сепараторах слишком велико.', level: 'Уровень воды в барабанах-сепараторах вне допустимого диапазона.', flow: 'Теплоноситель почти не течёт через реактор, который работает на мощности.', tg: 'Нет ни одной работающей турбины при мощности выше 20%: некуда девать пар. Именно эту защиту блокировали в программе испытаний 1986 года.', temp: 'Топливо перегрето.' };
   $('prot').innerHTML = Object.keys(names).map(k => `<i class="dot" id="pd-${k}"></i><span data-h="${hh[k]}">${names[k]}</span><label><input type="checkbox" data-pr="${k}"> блок.</label>`).join('');
   $('rr').value = Math.round(avgPos('RR') * 100); $('usp').value = Math.round(avgPos('USP') * 100);
   $('arsp').value = Math.round(S.ar.sp * 100);
@@ -737,9 +737,9 @@ function updateUi() {
   for (const key of Object.keys(S.prot)) $('pd-' + key).classList.toggle('on', S.prot[key].lamp);
 
   // журнал
-  if (S.log.length !== logLen) {
-    if (logLen >= 0) for (const l of S.log.slice(logLen)) if (l.lvl === 'warn' || l.lvl === 'crit') toast(l.msg, l.lvl);
-    logLen = S.log.length;
+  if ((S.logN || 0) !== logLen) {   /* считаем по logN: сам список ограничен 300 записями, его длина перестаёт меняться */
+    if (logLen >= 0) for (const l of S.log.slice(-Math.min(S.log.length, S.logN - logLen))) if (l.lvl === 'warn' || l.lvl === 'crit') toast(l.msg, l.lvl);
+    logLen = S.logN || 0;
     $('log').innerHTML = S.log.slice(-80).reverse().map(l => `<div class="${l.lvl}"><span class="t">${clock(l.t)}</span>${l.msg}</div>`).join('');
   }
   renderSel(false);
@@ -777,7 +777,7 @@ function frame(ts) {
   requestAnimationFrame(frame);
 }
 window.addEventListener('resize', sizeMap);
-new ResizeObserver(sizeMap).observe($('mapwrap'));
+new ResizeObserver(() => requestAnimationFrame(sizeMap)).observe($('mapwrap'));
 window.__rbmk = { get S() { return S; }, Sim };
 addSteppers(); decorate(); setView('map'); drawLegend(); start('power'); syncWarp();
 requestAnimationFrame(frame);
