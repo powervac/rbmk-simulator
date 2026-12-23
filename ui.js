@@ -5,7 +5,8 @@ const NG = Sim.NG, CS = 12, CC = Sim.CC, SCU = Sim.SC;   // 1 клетка = 1 �
 const TYPE_COL = { RR: '#4aa3ff', AR: '#3ddc84', LAR: '#c58cff', USP: '#ffb347' };
 const TYPE_NAME = Sim.TYPE_NAME;
 let S, warp = 1, paused = false, effWarp = 1, layer = 'power', selCell = -1, hoverCell = -1;
-let selType = null, box = null;   /* выделение группы стержней: тип и рамка на карте */
+let selMode = false, box = null;   /* режим «Выделить»: рамка на карте */
+const typeOn = { RR: true, AR: true, LAR: true, USP: true };   /* какие типы из обведённых брать */
 const picked = new Set();
 let frameN = 0, pitPrev = null, logLen = -1, lastUi = 0, lastChart = 0, azCoverT = 0;
 const hist = [];
@@ -45,11 +46,13 @@ function sizeMap() {
   vp.style.minHeight = '';
   const w = vp.clientWidth; let h = vp.clientHeight, sz = Math.max(100, Math.min(w, h)), dx = 0, dy = 0;
   const gb = $('grpbox'); gb.classList.remove('wide');
-  if (selType) {   /* панель стоит в правом верхнем углу; карту сдвигаем ровно настолько, чтобы панель не закрывала зону */
-    const gx = w - 8 - gb.offsetWidth, gy = 8 + gb.offsetHeight, mx = (w - sz) / 2, my = (h - sz) / 2;
-    const fits = () => { const ex = gx - (w / 2 + dx), ey = h / 2 + dy - gy; return Math.hypot(Math.max(0, ex), Math.max(0, ey)) >= sz / 2 * 25 / 28.5; };
-    while (!fits() && (-dx < mx || dy < my)) { dx = Math.max(-mx, dx - 4); dy = Math.min(my, dy + 4); }
-    if (!fits()) { gb.classList.add('wide'); const ph = gb.offsetHeight + 12; dx = 0;
+  /* угол для панели держим свободным всегда, чтобы карта не прыгала при нажатии «Выделить» */
+  const gx = w - 8 - 190, gy = 8 + 186, mx = (w - sz) / 2, my = (h - sz) / 2;
+  const fits = () => { const ex = gx - (w / 2 + dx), ey = h / 2 + dy - gy; return Math.hypot(Math.max(0, ex), Math.max(0, ey)) >= sz / 2 * 25 / 28.5; };
+  while (!fits() && (-dx < mx || dy < my)) { dx = Math.max(-mx, dx - 4); dy = Math.min(my, dy + 4); }
+  if (!fits()) {
+    dx = dy = 0;
+    if (selMode) { gb.classList.add('wide'); const ph = gb.offsetHeight + 12;
       if (matchMedia('(max-width:1000px)').matches) { h = Math.max(h, sz + ph); vp.style.minHeight = h + 'px'; }   /* страница прокручивается: добавляем высоту, карту не уменьшаем */
       sz = Math.max(100, Math.min(w, h - ph)); dy = Math.max(0, ph - (h - sz) / 2); }
   }
@@ -79,14 +82,14 @@ function drawMap() {
   for (const r of S.rods) {
     const i = r.cell, cx = (i % NG) * CS + CS / 2, cy = ((i / NG) | 0) * CS + CS / 2, R = 4.6;
     mg.save(); mg.beginPath(); mg.arc(cx, cy, R, 0, 7); mg.clip();
-    mg.globalAlpha = selType && r.type !== selType ? 0.25 : 1;
+    mg.globalAlpha = selMode && !typeOn[r.type] ? 0.25 : 1;
     mg.fillStyle = '#05080b'; mg.fillRect(cx - R, cy - R, 2 * R, 2 * R);
     mg.fillStyle = TYPE_COL[r.type]; mg.fillRect(cx - R, cy + R - 2 * R * r.pos, 2 * R, 2 * R * r.pos);
     mg.restore();
-    mg.globalAlpha = selType && r.type !== selType ? 0.25 : 1;
+    mg.globalAlpha = selMode && !typeOn[r.type] ? 0.25 : 1;
     mg.lineWidth = 1.6; mg.strokeStyle = TYPE_COL[r.type]; mg.beginPath(); mg.arc(cx, cy, R, 0, 7); mg.stroke();
     mg.globalAlpha = 1; mg.lineWidth = 1;
-    if (selType && picked.has(r.id)) { mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.strokeRect(cx - R - 1.5, cy - R - 1.5, 2 * R + 3, 2 * R + 3); mg.lineWidth = 1; }
+    if (selMode && picked.has(r.id) && typeOn[r.type]) { mg.strokeStyle = '#fff'; mg.lineWidth = 2; mg.strokeRect(cx - R - 1.5, cy - R - 1.5, 2 * R + 3, 2 * R + 3); mg.lineWidth = 1; }
     if (Math.abs(r.mv || 0) > 0.004) {
       const up = r.mv < 0, ph = (performance.now() / 300) % 1;
       mg.strokeStyle = '#fff'; mg.globalAlpha = 1 - ph; mg.lineWidth = 2; mg.beginPath(); mg.arc(cx, cy, R + 1 + ph * 2.5, 0, 7); mg.stroke(); mg.globalAlpha = 1; mg.lineWidth = 1;
@@ -123,76 +126,89 @@ mapC.addEventListener('mousemove', ev => {
 });
 mapC.addEventListener('mouseleave', () => { hoverCell = -1; tip.style.display = 'none'; });
 $('selx').onclick = () => { selCell = -1; $('selbox').classList.add('hid'); };
-addEventListener('keydown', e => { if (e.key === 'Escape') { $('selx').onclick(); setSelType(null); } });
-mapC.addEventListener('click', ev => { if (selType) return; selCell = cellAt(ev); $('selbox').classList.remove('hid'); renderSel(true); });
+addEventListener('keydown', e => { if (e.key === 'Escape') { $('selx').onclick(); setSelMode(false); } });
+mapC.addEventListener('click', ev => { if (selMode) return; selCell = cellAt(ev); $('selbox').classList.remove('hid'); renderSel(true); });
 
 /* ---------- выделение группы стержней рамкой ---------- */
 const RAUTO = { AR: true, LAR: true };
-const pickedRods = () => S.rods.filter(r => picked.has(r.id));
-function setSelType(t) {
-  if (t && chaes) { toast('В пошаговом режиме аварии управление стержнями заблокировано.', 'warn'); return; }
-  selType = t; picked.clear(); box = null;
-  document.querySelectorAll('#rtypes button').forEach(b => b.classList.toggle('on', b.dataset.rt === t));
-  mapC.style.touchAction = t ? 'none' : '';
-  $('grpbox').classList.toggle('hid', !t);
-  if (t) { $('selx').onclick(); if (viewMode !== 'map') setView('map'); syncGroup(true); }
+const pickedRods = () => S.rods.filter(r => picked.has(r.id) && typeOn[r.type]);
+function setSelMode(on) {
+  if (on && chaes) { toast('В пошаговом режиме аварии управление стержнями заблокировано.', 'warn'); return; }
+  selMode = on; picked.clear(); box = null; for (const t in typeOn) typeOn[t] = true;
+  $('selbtn').classList.toggle('on', on); $('selnone').disabled = true;
+  $('mapwrap').classList.toggle('picking', on);
+  $('grpbox').classList.toggle('hid', !on);
+  if (on) { $('selx').onclick(); if (viewMode !== 'map') setView('map'); syncGroup(true); }
   if (S) sizeMap();
 }
 function syncGroup(reset) {
-  if (!selType) return;
-  const rs = pickedRods(), n = rs.length, total = S.rods.filter(r => r.type === selType).length;
-  $('gr-title').textContent = TYPE_NAME[selType] + ': ' + n + ' из ' + total;
-  $('gr-title').style.color = TYPE_COL[selType];
-  for (const id of ['gr-s', 'gr-in', 'gr-out', 'gr-none']) $(id).disabled = !n;
+  if (!selMode) return;
+  const rs = pickedRods(), n = rs.length;
+  $('selnone').disabled = !picked.size;
+  $('gr-title').textContent = n ? 'Выбрано: ' + n : 'Обведите стержни';
+  document.querySelectorAll('#gr-types button').forEach(b => { const t = b.dataset.gt, k = S.rods.filter(r => r.type === t && picked.has(r.id)).length;
+    b.lastChild.textContent = TYPE_NAME[t] + ' ' + k; b.classList.toggle('off', !typeOn[t]); });
+  for (const id of ['gr-s', 'gr-in', 'gr-out']) $(id).disabled = !n;
   $('gr-s').parentElement.querySelectorAll('button.stp').forEach(b => b.disabled = !n);
-  const manual = S.rods.filter(r => r.type === selType && r.manual).length;
-  $('gr-auto').style.display = RAUTO[selType] ? '' : 'none'; $('gr-auto').disabled = !manual;
-  if (reset) { $('gr-s').value = n ? Math.round(rs.reduce((s, r) => s + r.target, 0) / n * 100) : 0; }
-$('gr-info').textContent = !n ? 'Обведите стержни мышью. Shift — добавить.'
-    : 'Задано ' + $('gr-s').value + '%, сейчас ' + (rs.reduce((s, r) => s + r.pos, 0) / n * 100).toFixed(0) + '%' + (S.az5 ? '. Сработала АЗ-5' : manual ? '. Вручную: ' + manual : '');
+  $('gr-auto').parentElement.style.display = rs.some(r => r.manual) ? '' : 'none';
+  if (reset) $('gr-s').value = n ? Math.round(rs.reduce((s, r) => s + r.target, 0) / n * 100) : 0;
+  $('gr-info').textContent = !n ? 'Shift — добавить ещё. Щелчок — один стержень.'
+    : 'Задано ' + $('gr-s').value + '%, сейчас ' + (rs.reduce((s, r) => s + r.pos, 0) / n * 100).toFixed(0) + '%' + (S.az5 ? '. Сработала АЗ-5' : '');
 }
 let grLogT = 0;
 function groupSet(v) {
   const rs = pickedRods(); if (!rs.length) return;
   for (const r of rs) { r.target = v / 100; if (RAUTO[r.type]) r.manual = true; }
   $('gr-s').value = v;
-  clearTimeout(grLogT); grLogT = setTimeout(() => Sim.log(S, `Стержни ${TYPE_NAME[rs[0].type]} №${rs.map(r => r.id).join(', ')}: уставка глубины ${v}%` + (RAUTO[rs[0].type] ? ' (отключены от автоматики)' : ''), 'info'), 700);
+  clearTimeout(grLogT); grLogT = setTimeout(() => Sim.log(S, `Выбранные стержни (${rs.length}): ${rs.map(r => TYPE_NAME[r.type] + r.id).join(', ')} — уставка глубины ${v}%`, 'info'), 700);
   syncGroup();
 }
-function releaseRods(type) {
-  const rs = S.rods.filter(r => r.type === type && r.manual); if (!rs.length) return;
-  for (const r of rs) { r.manual = false; r.zref = undefined; }
-  if (type === 'AR') { S.ar.pos = avgPos('AR'); S.ar.i = 0; }
-  Sim.log(S, `${TYPE_NAME[type]}: ${rs.length} стерж. возвращены автоматике`, 'info');
+/* вернуть автоматике стержни, взятые вручную */
+function release(rods) {
+  const rs = rods.filter(r => r.manual); if (!rs.length) return;
+  for (const r of rs) r.manual = false;   /* ЛАР вернётся к рабочей глубине, которая была до ручного управления */
+  if (rs.some(r => r.type === 'AR')) { S.ar.pos = avgPos('AR'); S.ar.i = 0; }
+  Sim.log(S, `Возвращены автоматике: ${rs.map(r => TYPE_NAME[r.type] + r.id).join(', ')}`, 'info');
 }
-document.querySelectorAll('#rtypes button').forEach(b => b.onclick = () => setSelType(selType === b.dataset.rt ? null : b.dataset.rt));
-$('grpx').onclick = () => setSelType(null);
+const releaseRods = type => release(S.rods.filter(r => r.type === type));
+$('selbtn').onclick = () => setSelMode(!selMode);
+$('selall').onclick = () => { if (!selMode) setSelMode(true); if (!selMode) return; for (const t in typeOn) typeOn[t] = true; for (const r of S.rods) picked.add(r.id); syncGroup(true); };
+$('selnone').onclick = () => { picked.clear(); for (const t in typeOn) typeOn[t] = true; syncGroup(true); };
+$('grpx').onclick = () => setSelMode(false);
+document.querySelectorAll('#gr-types button').forEach(b => b.onclick = () => { typeOn[b.dataset.gt] = !typeOn[b.dataset.gt]; syncGroup(true); });
 $('gr-s').oninput = e => groupSet(+e.target.value);
 $('gr-in').onclick = () => groupSet(100);
 $('gr-out').onclick = () => groupSet(0);
-$('gr-all').onclick = () => { for (const r of S.rods) if (r.type === selType) picked.add(r.id); syncGroup(true); };
-$('gr-none').onclick = () => { picked.clear(); syncGroup(true); };
-$('gr-auto').onclick = () => { releaseRods(selType); syncGroup(true); };
-const mapXY = ev => { const r = mapC.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * mapC.width, (ev.clientY - r.top) / r.height * mapC.height]; };
-mapC.addEventListener('pointerdown', ev => {
-  if (!selType || ev.button !== 0) return; ev.preventDefault(); mapC.setPointerCapture(ev.pointerId);
-  const [x, y] = mapXY(ev); box = { x0: x, y0: y, x1: x, y1: y, cx: ev.clientX, cy: ev.clientY };
-});
-mapC.addEventListener('pointermove', ev => { if (box) [box.x1, box.y1] = mapXY(ev); });
-mapC.addEventListener('pointercancel', () => { box = null; });
-mapC.addEventListener('pointerup', ev => {
-  if (!box) return;
-  const b = box; box = null;
-  if (Math.hypot(ev.clientX - b.cx, ev.clientY - b.cy) < 5) {   /* щелчок: добавить или убрать один стержень */
-    const c = cellAt(ev), r = S.rods.find(r => r.cell === c && r.type === selType);
-    if (r) picked.has(r.id) ? picked.delete(r.id) : picked.add(r.id);
-  } else {
-    [b.x1, b.y1] = mapXY(ev);
-    const x0 = Math.min(b.x0, b.x1), x1 = Math.max(b.x0, b.x1), y0 = Math.min(b.y0, b.y1), y1 = Math.max(b.y0, b.y1);
-    if (!ev.shiftKey) picked.clear();
-    for (const r of S.rods) { if (r.type !== selType) continue; const x = (r.cell % NG + 0.5) * CS, y = ((r.cell / NG | 0) + 0.5) * CS; if (x >= x0 && x <= x1 && y >= y0 && y <= y1) picked.add(r.id); }
-  }
+$('gr-auto').onclick = () => { release(pickedRods()); syncGroup(true); };
+/* координаты мыши в единицах рисования карты (клетка = CS), не в пикселях экрана */
+const mapXY = ev => { const r = mapC.getBoundingClientRect(); return [(ev.clientX - r.left) / r.width * NG * CS, (ev.clientY - r.top) / r.height * NG * CS]; };
+function pickBox() {
+  const x0 = Math.min(box.x0, box.x1), x1 = Math.max(box.x0, box.x1), y0 = Math.min(box.y0, box.y1), y1 = Math.max(box.y0, box.y1);
+  picked.clear(); for (const id of box.base) picked.add(id);
+  for (const r of S.rods) { const x = (r.cell % NG + 0.5) * CS, y = ((r.cell / NG | 0) + 0.5) * CS; if (x >= x0 && x <= x1 && y >= y0 && y <= y1) picked.add(r.id); }
   syncGroup(true);
+}
+const wrapC = $('mapwrap');   /* рамку можно начинать и с пустого места рядом с реактором */
+wrapC.addEventListener('pointerdown', ev => {
+  if (!selMode || ev.button !== 0 || ev.target.closest('#grpbox')) return; ev.preventDefault(); wrapC.setPointerCapture(ev.pointerId);
+  const [x, y] = mapXY(ev); box = { x0: x, y0: y, x1: x, y1: y, cx: ev.clientX, cy: ev.clientY, moved: false, base: ev.shiftKey ? [...picked] : [] };
+  tip.style.display = 'none';
+});
+wrapC.addEventListener('pointermove', ev => {
+  if (!box) return; [box.x1, box.y1] = mapXY(ev);
+  if (Math.hypot(ev.clientX - box.cx, ev.clientY - box.cy) >= 5) box.moved = true;
+  if (box.moved) pickBox();   /* стержни подсвечиваются прямо во время обводки */
+});
+wrapC.addEventListener('pointercancel', () => { box = null; });
+wrapC.addEventListener('pointerup', ev => {
+  if (!box) return;
+  if (box.moved) { [box.x1, box.y1] = mapXY(ev); pickBox(); }
+  else {   /* щелчок: добавить или убрать один стержень, мимо стержня — снять выделение */
+    const c = cellAt(ev), r = S.rods.find(r => r.cell === c && typeOn[r.type]);
+    if (!r) picked.clear(); else if (picked.has(r.id)) picked.delete(r.id); else picked.add(r.id);
+    syncGroup(true);
+  }
+  box = null;
 });
 
 /* ---------- панель выбранного канала ---------- */
@@ -208,7 +224,7 @@ function renderSel(force) {
       el.innerHTML = `<h4 style="color:${TYPE_COL[r.type]}">Стержень ${TYPE_NAME[r.type]}${r.def.sub ? ' (' + r.def.sub + ')' : ''} №${r.id}</h4>
       <div class="kv"><span>Глубина</span><span class="mono" id="sr-p"></span><span>Уставка</span><span class="mono" id="sr-t"></span></div>
       <div class="row"><input type="range" id="sr-s" min="0" max="100" style="flex:1"><button id="sr-in">▼ ввести</button><button id="sr-out">▲ вывести</button></div>
-      <div style="color:var(--dim);font-size:11px">${r.type === 'RR' ? 'Ручной стержень: управляется оператором.' : r.type === 'USP' ? 'Укороченный поглотитель: вводится снизу, выравнивает поле по высоте.' : 'Автоматический стержень. Если двигать его вручную, регулятор перестаёт им управлять, пока вы не выключите и снова не включите АР/ЛАР (или не нажмёте «Вернуть автоматике» в выделении по типу).'}</div>`;
+      <div style="color:var(--dim);font-size:11px">${r.type === 'RR' ? 'Ручной стержень: управляется оператором.' : r.type === 'USP' ? 'Укороченный поглотитель: вводится снизу, выравнивает поле по высоте.' : 'Автоматический стержень. Если двигать его вручную, регулятор перестаёт им управлять, пока вы не выключите и снова не включите АР/ЛАР (или не нажмёте «Вернуть автоматике» в режиме «Выделить стержни»).'}</div>`;
       const set1 = v => { r.target = v; if (RAUTO[r.type]) r.manual = true; };
       $('sr-s').oninput = e => set1(e.target.value / 100);
       $('sr-in').onclick = () => { set1(1); $('sr-s').value = 100; };
@@ -513,7 +529,7 @@ document.querySelectorAll('#layers button').forEach(b => b.onclick = () => {
 const PROT_OFF_DEFAULT = true;
 function start(name, keepChaes) {
   if (!keepChaes) chaesStop();
-  setSelType(null);
+  setSelMode(false);
   S = Sim.create(name); arTouched = false; hist.length = 0; logLen = -1; selCell = -1; $('over').classList.remove('show');
   buildStatic(); recReset(name);
   $('rrv').textContent = $('rr').value + '%'; $('uspv').textContent = $('usp').value + '%'; $('arspv').textContent = $('arsp').value + '%';
@@ -543,7 +559,7 @@ function chaesStart() {
   $('scn').value = 'chernobyl'; start('chernobyl', true);
   for (const k of Object.keys(S.prot)) { const on = ['tg', 'level', 'pressure'].includes(k); S.prot[k].blocked = on; const c = document.querySelector(`[data-pr="${k}"]`); if (c) c.checked = on; }
   $('prall').checked = false;
-  setSelType(null);
+  setSelMode(false);
   chaes = { step: 0, peak: 0, boom: false, done: false };
   warp = 1; paused = false; syncWarp(); document.body.classList.add('chaes');
   Sim.log(S, 'Режим «Авария на ЧАЭС»: ночь 26.04.1986. Нажимайте кнопки в нижней панели по шагам.', 'warn');
