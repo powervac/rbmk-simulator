@@ -42,7 +42,18 @@ let viewMode = 'map';
 function sizeMap() {
   const r = window.devicePixelRatio || 1, vp = $('mapwrap');
   document.documentElement.style.setProperty('--hh', ($('hdr').offsetHeight + $('stats').offsetHeight) + 'px');
-  const w = vp.clientWidth, h = vp.clientHeight, sz = Math.max(100, Math.min(w, h));
+  vp.style.minHeight = '';
+  const w = vp.clientWidth; let h = vp.clientHeight, sz = Math.max(100, Math.min(w, h)), dx = 0, dy = 0;
+  const gb = $('grpbox'); gb.classList.remove('wide');
+  if (selType) {   /* панель стоит в правом верхнем углу; карту сдвигаем ровно настолько, чтобы панель не закрывала зону */
+    const gx = w - 8 - gb.offsetWidth, gy = 8 + gb.offsetHeight, mx = (w - sz) / 2, my = (h - sz) / 2;
+    const fits = () => { const ex = gx - (w / 2 + dx), ey = h / 2 + dy - gy; return Math.hypot(Math.max(0, ex), Math.max(0, ey)) >= sz / 2 * 25 / 28.5; };
+    while (!fits() && (-dx < mx || dy < my)) { dx = Math.max(-mx, dx - 4); dy = Math.min(my, dy + 4); }
+    if (!fits()) { gb.classList.add('wide'); const ph = gb.offsetHeight + 12; dx = 0;
+      if (matchMedia('(max-width:1000px)').matches) { h = Math.max(h, sz + ph); vp.style.minHeight = h + 'px'; }   /* страница прокручивается: добавляем высоту, карту не уменьшаем */
+      sz = Math.max(100, Math.min(w, h - ph)); dy = Math.max(0, ph - (h - sz) / 2); }
+  }
+  mapC.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
   mapC.style.width = sz + 'px'; mapC.style.height = sz + 'px';
   mapC.width = Math.round(sz * r); mapC.height = Math.round(sz * r);
   cv3.width = Math.round(w * r); cv3.height = Math.round(h * r);
@@ -123,27 +134,28 @@ function setSelType(t) {
   selType = t; picked.clear(); box = null;
   document.querySelectorAll('#rtypes button').forEach(b => b.classList.toggle('on', b.dataset.rt === t));
   mapC.style.touchAction = t ? 'none' : '';
-  $('grpbox').classList.toggle('hid', !t); if (S) sizeMap();
+  $('grpbox').classList.toggle('hid', !t);
   if (t) { $('selx').onclick(); if (viewMode !== 'map') setView('map'); syncGroup(true); }
+  if (S) sizeMap();
 }
 function syncGroup(reset) {
   if (!selType) return;
   const rs = pickedRods(), n = rs.length, total = S.rods.filter(r => r.type === selType).length;
-  $('gr-title').textContent = TYPE_NAME[selType] + ': выбрано ' + n + ' из ' + total;
+  $('gr-title').textContent = TYPE_NAME[selType] + ': ' + n + ' из ' + total;
   $('gr-title').style.color = TYPE_COL[selType];
   for (const id of ['gr-s', 'gr-in', 'gr-out', 'gr-none']) $(id).disabled = !n;
   $('gr-s').parentElement.querySelectorAll('button.stp').forEach(b => b.disabled = !n);
   const manual = S.rods.filter(r => r.type === selType && r.manual).length;
   $('gr-auto').style.display = RAUTO[selType] ? '' : 'none'; $('gr-auto').disabled = !manual;
-  if (reset) { $('gr-s').value = n ? Math.round(rs.reduce((s, r) => s + r.target, 0) / n * 100) : 0; $('gr-v').textContent = n ? $('gr-s').value + '%' : '—'; }
-  $('gr-info').textContent = !n ? 'Обведите стержни мышью (Shift — добавить) или щёлкайте по одному.'
-    : 'Глубина сейчас: ' + (rs.reduce((s, r) => s + r.pos, 0) / n * 100).toFixed(0) + '%. 0% — выведены, 100% — введены.' + (manual ? ' Вручную (без автоматики): ' + manual + '.' : '') + (S.az5 ? ' Сработала АЗ-5.' : '');
+  if (reset) { $('gr-s').value = n ? Math.round(rs.reduce((s, r) => s + r.target, 0) / n * 100) : 0; }
+$('gr-info').textContent = !n ? 'Обведите стержни мышью. Shift — добавить.'
+    : 'Задано ' + $('gr-s').value + '%, сейчас ' + (rs.reduce((s, r) => s + r.pos, 0) / n * 100).toFixed(0) + '%' + (S.az5 ? '. Сработала АЗ-5' : manual ? '. Вручную: ' + manual : '');
 }
 let grLogT = 0;
 function groupSet(v) {
   const rs = pickedRods(); if (!rs.length) return;
   for (const r of rs) { r.target = v / 100; if (RAUTO[r.type]) r.manual = true; }
-  $('gr-s').value = v; $('gr-v').textContent = v + '%';
+  $('gr-s').value = v;
   clearTimeout(grLogT); grLogT = setTimeout(() => Sim.log(S, `Стержни ${TYPE_NAME[rs[0].type]} №${rs.map(r => r.id).join(', ')}: уставка глубины ${v}%` + (RAUTO[rs[0].type] ? ' (отключены от автоматики)' : ''), 'info'), 700);
   syncGroup();
 }
