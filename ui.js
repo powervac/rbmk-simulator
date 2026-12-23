@@ -882,7 +882,7 @@ async function applySave(blob, name) {
   return true;
 }
 $('saveb').onclick = savesOpen; $('over-load').onclick = savesOpen; $('sv-x').onclick = savesClose;
-$('sv-now').onclick = async () => { const d = makeSave(); $('sv-now').disabled = true; try { await Save.store.put(d); savesMsg('Сохранено: ' + d.name, 'ok'); $('sv-name').value = ''; } catch (e) { savesMsg('Не удалось сохранить в браузере: ' + e.message + '. Сохраните в файл.', 'bad'); } $('sv-now').disabled = false; savesList(); };
+$('sv-now').onclick = async () => { const d = makeSave(); $('sv-now').disabled = true; try { await Save.store.put(d); savesMsg('Сохранено в браузере: ' + d.name, 'ok'); $('sv-name').value = ''; } catch (e) { savesMsg('Не удалось сохранить в браузере: ' + e.message + '. Сохраните в файл.', 'bad'); } $('sv-now').disabled = false; savesList(); };
 $('sv-name').onkeydown = e => { if (e.key === 'Enter' && !$('sv-now').disabled) $('sv-now').click(); };
 $('sv-file').onclick = async () => { const d = makeSave(); try { download(await Save.pack(d), d.name); savesMsg('Файл сохранён в загрузки: ' + d.name, 'ok'); } catch (e) { savesMsg('Не удалось создать файл: ' + e.message, 'bad'); } };
 $('sv-open').onclick = () => $('sv-in').click();
